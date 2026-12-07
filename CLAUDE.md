@@ -14,7 +14,7 @@ Users upload a resume, pick target job titles and preferences, then:
 
 ## Roadmap
 1. **Accounts, onboarding, job tracker** (done): Supabase auth, resume upload + parsing with Claude, preferences, applications board, status history.
-2. **Dashboard**: daily/monthly counts vs. goal, funnel by status, response rate, time between stages, best sources and titles.
+2. **Dashboard** (done, `/dashboard`, stats in `src/lib/stats.ts`): daily/monthly counts vs. goal, funnel by status, response rate, time between stages, best sources and titles.
 3. **Job discovery**: scheduled fetch every 15 min from sources that allow it (job APIs such as Adzuna/JSearch, public Greenhouse/Lever/Ashby boards). One shared fetch for all users, then score each new job against each profile. Never scrape LinkedIn or other social sites that forbid it.
 4. **Auto-apply, daily email, suggestions**: per-user apply mode, daily cap and minimum match score; evening email report (Resend); suggestions from rules + Claude reading the user's stats, a trained model later.
 

@@ -20,6 +20,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </Link>
             {user && (
               <>
+                <Link href="/dashboard" className="hover:text-blue-700">Dashboard</Link>
                 <Link href="/applications" className="hover:text-blue-700">Applications</Link>
                 <Link href="/onboarding" className="hover:text-blue-700">Profile</Link>
               </>

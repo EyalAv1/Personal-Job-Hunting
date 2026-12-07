@@ -13,7 +13,7 @@ export async function signIn(_: AuthState, formData: FormData): Promise<AuthStat
     password: String(formData.get("password")),
   });
   if (error) return { error: error.message };
-  redirect("/applications");
+  redirect("/dashboard");
 }
 
 export async function signUp(_: AuthState, formData: FormData): Promise<AuthState> {
