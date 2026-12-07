@@ -20,6 +20,9 @@ export function ResumeUpload({ hasResume, headline }: { hasResume: boolean; head
         name="resume"
         accept="application/pdf"
         required
+        disabled={pending}
+        // Upload as soon as a file is picked, so it can't be lost by pressing the other form's button.
+        onChange={(e) => e.currentTarget.files?.length && e.currentTarget.form?.requestSubmit()}
         className="block w-full text-sm file:me-4 file:rounded-md file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-blue-700"
       />
       {state.error && <p className="text-sm text-red-600">{state.error}</p>}
