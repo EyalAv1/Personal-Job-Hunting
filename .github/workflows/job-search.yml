@@ -1,6 +1,6 @@
 name: Job search
 
-# Every 15 minutes: fetch new jobs, score them for every user, prepare applications,
+# Every 15 minutes (scheduled runs only start from the default branch, main): fetch new jobs, score them for every user, prepare applications,
 # and send the daily emails that are due. GitHub may start scheduled runs a few minutes late.
 on:
   schedule:
