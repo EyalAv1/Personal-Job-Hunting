@@ -42,7 +42,7 @@ export function ApplicationForm({
       <div><label className="label">{a.salary}</label><input className="input" name="salary" defaultValue={app?.salary ?? ""} /></div>
       <div><label className="label">{a.contact}</label><input className="input" name="contact" defaultValue={app?.contact ?? ""} /></div>
       <div className="sm:col-span-2"><label className="label">{a.notes}</label><textarea className="input" name="notes" rows={4} defaultValue={app?.notes ?? ""} /></div>
-      {state.error && <p className="text-sm text-red-600 sm:col-span-2">{state.error}</p>}
+      {state.error && <p className="text-sm text-rose-400 sm:col-span-2">{state.error}</p>}
       <div className="flex gap-3 sm:col-span-2">
         <button className="btn" disabled={pending}>{pending ? t.common.saving : app ? t.common.save : a.add}</button>
         <Link href="/applications" className="btn-secondary">{t.common.cancel}</Link>
