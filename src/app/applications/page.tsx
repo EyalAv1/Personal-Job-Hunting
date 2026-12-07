@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { STATUSES, type Application } from "@/lib/statuses";
+import { appliedCounts, safeTimeZone } from "@/lib/stats";
 import { StatusSelect } from "./status-select";
 
 export default async function ApplicationsPage() {
@@ -9,19 +10,13 @@ export default async function ApplicationsPage() {
   if (!user) redirect("/login");
 
   const [{ data: profile }, { data: apps }] = await Promise.all([
-    supabase.from("profiles").select("onboarded_at, daily_goal").eq("id", user.id).single(),
+    supabase.from("profiles").select("onboarded_at, daily_goal, timezone").eq("id", user.id).single(),
     supabase.from("applications").select("*").order("updated_at", { ascending: false }),
   ]);
   if (!profile?.onboarded_at) redirect("/onboarding");
 
   const applications = (apps ?? []) as Application[];
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const appliedSince = (d: Date) =>
-    applications.filter((a) => a.applied_at && new Date(a.applied_at) >= d).length;
-  const today = appliedSince(startOfDay);
-  const month = appliedSince(startOfMonth);
+  const { today, month } = appliedCounts(applications, safeTimeZone(profile.timezone));
 
   return (
     <div className="space-y-6">

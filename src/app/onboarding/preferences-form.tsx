@@ -30,6 +30,7 @@ export type Profile = {
   apply_mode?: "manual" | "review" | "auto";
   auto_apply_daily_cap?: number;
   min_match_score?: number;
+  timezone?: string | null;
   onboarded_at?: string | null;
 };
 
@@ -144,6 +145,14 @@ export function PreferencesForm({ profile: p }: { profile: Profile }) {
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-2 font-medium">How JobPilot should work for you</legend>
+        <Field label="Your time zone" hint="Used to count applications per day">
+          <input
+            className="input"
+            name="timezone"
+            defaultValue={p.timezone && p.timezone !== "UTC" ? p.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone}
+            suppressHydrationWarning
+          />
+        </Field>
         <Field label="Daily applications goal">
           <input className="input" name="daily_goal" type="number" min="1" defaultValue={p.daily_goal ?? 5} />
         </Field>

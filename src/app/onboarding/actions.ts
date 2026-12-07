@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { parseResume } from "@/lib/resume";
+import { safeTimeZone } from "@/lib/stats";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -112,11 +113,12 @@ export async function savePreferences(_: ActionState, formData: FormData): Promi
       apply_mode: ["manual", "review", "auto"].includes(applyMode) ? applyMode : "manual",
       auto_apply_daily_cap: num(formData.get("auto_apply_daily_cap")) ?? 10,
       min_match_score: num(formData.get("min_match_score")) ?? 70,
+      timezone: safeTimeZone(text(formData.get("timezone"))),
       onboarded_at: new Date().toISOString(),
     })
     .eq("id", user.id);
   if (error) return { error: error.message };
 
   revalidatePath("/", "layout");
-  redirect("/applications");
+  redirect("/dashboard");
 }

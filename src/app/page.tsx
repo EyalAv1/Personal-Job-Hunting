@@ -4,7 +4,7 @@ import { getUser } from "@/lib/supabase/server";
 
 export default async function Home() {
   const { user } = await getUser();
-  if (user) redirect("/applications");
+  if (user) redirect("/dashboard");
 
   return (
     <section className="mx-auto max-w-2xl py-16 text-center">
