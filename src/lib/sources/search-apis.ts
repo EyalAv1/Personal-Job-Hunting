@@ -67,9 +67,11 @@ type JSearchJob = {
 };
 
 export async function jsearchSearch(title: string, location: string | null): Promise<JobInput[]> {
-  const key = process.env.JSEARCH_API_KEY;
+  const key = process.env.JSEARCH_API_KEY?.trim();
   if (!key) return [];
-  const params = new URLSearchParams({ query: location ? `${title} in ${location}` : title, date_posted: "today" });
+  // Searches run once a day, so look back 3 days to never miss a posting between runs.
+  const params = new URLSearchParams({ query: location ? `${title} in ${location}` : title, date_posted: "3days" });
+  if (process.env.JSEARCH_COUNTRY) params.set("country", process.env.JSEARCH_COUNTRY);
   const data = await getJson<{ data?: JSearchJob[] }>(
     `https://api.openwebninja.com/jsearch/search-v2?${params}`,
     { headers: { "x-api-key": key } },

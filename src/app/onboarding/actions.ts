@@ -125,6 +125,7 @@ export async function savePreferences(_: ActionState, formData: FormData): Promi
       daily_email: formData.get("daily_email") === "on",
       email_hour: Math.min(23, Math.max(0, num(formData.get("email_hour")) ?? 20)),
       language,
+      theme: formData.get("theme") === "light" ? "light" : "dark",
       // Cached suggestions are in the old language: drop them so they're rebuilt.
       ...(languageChanged ? { insights: null, insights_at: null } : {}),
       onboarded_at: new Date().toISOString(),

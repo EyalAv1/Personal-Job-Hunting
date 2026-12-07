@@ -40,8 +40,8 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
         </defs>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} stroke="rgb(255 255 255 / 0.08)" strokeWidth={1} />
-            <text x={PAD_L - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#94a3b8">{t}</text>
+            <line x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} stroke="var(--chart-grid)" strokeWidth={1} />
+            <text x={PAD_L - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--chart-text)">{t}</text>
           </g>
         ))}
         {data.map((p, i) => {
@@ -62,7 +62,7 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
           );
         })}
         <line x1={PAD_L} x2={W} y1={y(goal)} y2={y(goal)} stroke="#a78bfa" strokeDasharray="4 4" strokeWidth={1.5} />
-        <text x={W - 4} y={y(goal) - 6} textAnchor="end" fontSize={11} fill="#c4b5fd">{fill(t.chart.dailyGoal, { n: goal })}</text>
+        <text x={W - 4} y={y(goal) - 6} textAnchor="end" fontSize={11} fill="var(--color-violet-300, #c4b5fd)">{fill(t.chart.dailyGoal, { n: goal })}</text>
         {data.map((p, i) =>
           i % 7 === data.length % 7 || i === data.length - 1 ? (
             <text
@@ -71,7 +71,7 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
               y={H - 6}
               textAnchor={i === data.length - 1 ? "end" : "middle"}
               fontSize={11}
-              fill="#94a3b8"
+              fill="var(--chart-text)"
             >
               {i === data.length - 1 ? t.chart.today : fmt(p.day)}
             </text>

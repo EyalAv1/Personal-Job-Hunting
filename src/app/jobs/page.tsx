@@ -82,7 +82,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
             <Link
               key={id}
               href={`/jobs?tab=${id}`}
-              className={`rounded-full px-4 py-1.5 ${id === tab ? "bg-gradient-to-r from-cyan-400 to-violet-400 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+              className={`rounded-full px-4 py-1.5 ${id === tab ? "bg-gradient-to-r from-cyan-400 to-violet-400 font-semibold text-on-accent shadow-lg shadow-cyan-500/20" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
             >
               {tj.tabs[id]}
             </Link>

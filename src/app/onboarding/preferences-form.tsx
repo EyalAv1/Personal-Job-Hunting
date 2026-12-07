@@ -36,6 +36,7 @@ export type Profile = {
   daily_email?: boolean;
   email_hour?: number;
   language?: Locale;
+  theme?: "dark" | "light";
   onboarded_at?: string | null;
 };
 
@@ -156,6 +157,17 @@ export function PreferencesForm({ profile: p }: { profile: Profile }) {
           <select className="input" name="language" defaultValue={p.language ?? locale}>
             {LOCALES.map((l) => <option key={l} value={l} lang={l}>{dict(l).langName}</option>)}
           </select>
+        </Field>
+        <Field label={f.theme}>
+          <div className="flex gap-2 pt-1">
+            {(["dark", "light"] as const).map((v) => (
+              <label key={v} className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm has-[:checked]:border-cyan-400/60 has-[:checked]:bg-cyan-400/10">
+                <input type="radio" name="theme" value={v} defaultChecked={(p.theme ?? "dark") === v} className="accent-cyan-500" />
+                <span aria-hidden="true">{v === "dark" ? "🌙" : "☀️"}</span>
+                {v === "dark" ? f.themeDark : f.themeLight}
+              </label>
+            ))}
+          </div>
         </Field>
         <Field label={f.timezone} hint={f.timezoneHint}>
           <input
