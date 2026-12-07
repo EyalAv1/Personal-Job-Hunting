@@ -66,17 +66,31 @@ type JSearchJob = {
   job_employment_type?: string | null;
 };
 
+/**
+ * search-v2 wraps the job list with a pagination cursor (e.g. { data: { jobs, cursor } }),
+ * while v1 returned { data: [...] }. Accept either: find the first array of job objects.
+ */
+function findJobs(body: unknown, depth = 0): JSearchJob[] {
+  if (Array.isArray(body)) return body.filter((j): j is JSearchJob => Boolean(j && typeof j === "object" && "job_id" in j));
+  if (!body || typeof body !== "object" || depth > 3) return [];
+  for (const v of Object.values(body)) {
+    const found = findJobs(v, depth + 1);
+    if (found.length) return found;
+  }
+  return [];
+}
+
 export async function jsearchSearch(title: string, location: string | null): Promise<JobInput[]> {
   const key = process.env.JSEARCH_API_KEY?.trim();
   if (!key) return [];
   // Searches run once a day, so look back 3 days to never miss a posting between runs.
   const params = new URLSearchParams({ query: location ? `${title} in ${location}` : title, date_posted: "3days" });
   if (process.env.JSEARCH_COUNTRY) params.set("country", process.env.JSEARCH_COUNTRY);
-  const data = await getJson<{ data?: JSearchJob[] }>(
+  const data = await getJson<unknown>(
     `https://api.openwebninja.com/jsearch/search-v2?${params}`,
     { headers: { "x-api-key": key } },
   );
-  return (data.data ?? []).map((j) => ({
+  return findJobs(data).map((j) => ({
     source: "jsearch",
     external_id: j.job_id,
     company: j.employer_name,
