@@ -23,11 +23,18 @@ Find jobs that fit your resume and track every application. See `CLAUDE.md` for 
 - Daily email (step 4): today's numbers, applications ready to submit, new matches, follow-ups and suggestions, at the hour you choose. Needs `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL`.
 - Suggestions (step 4): on the dashboard, from rules over your own numbers, upgraded to a personal plan by Claude daily or when you press Refresh.
 
+## Live deployment
+
+- App: https://jobpilot-eyal.netlify.app (Netlify, deploys automatically from `main`).
+- Database: Supabase project `jobpilot` (all migrations applied).
+- Netlify environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `APP_URL`, `CRON_SECRET`, `ANTHROPIC_API_KEY`.
+- The 15-minute job search runs on GitHub Actions (`.github/workflows/job-search.yml`), because it can take longer than a Netlify function may run. It needs the repository secrets `SUPABASE_SECRET_KEY` and `ANTHROPIC_API_KEY`, plus optional `RESEND_API_KEY`, `EMAIL_FROM`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `JSEARCH_API_KEY`. Run it by hand from the Actions tab ("Job search" > Run workflow).
+
 ## Automatic job search (every 15 minutes)
 
 `/api/cron/discover` fetches new jobs, scores them for every user, prepares applications for users who asked for it, and sends daily emails that are due. It needs `SUPABASE_SECRET_KEY` and `CRON_SECRET`.
 
 - **Sources**: watched company boards on Greenhouse, Lever and Ashby (free, no keys), plus optional Adzuna and JSearch keyword search for each target title. Each source has its own minimum interval so free API quotas last (boards 15 min, Adzuna 60 min, JSearch 12 h; change with `*_INTERVAL_MIN`).
 - **Scoring**: a quick rule score (title, skills, seniority, location, skip list) filters every new job; the best 20 per user per run are scored by Claude with reasons and concerns.
-- **Schedule it**: after deploying, run `supabase/scheduler.sql` in the Supabase SQL editor with your app URL and `CRON_SECRET` filled in. It uses pg_cron + pg_net to call the route every 15 minutes.
+- **Schedule it**: the GitHub Actions workflow above does this. Alternatively run `supabase/scheduler.sql` in the Supabase SQL editor with your app URL and `CRON_SECRET` filled in. It uses pg_cron + pg_net to call the route every 15 minutes.
 - **Run it by hand**: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/discover`

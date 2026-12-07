@@ -28,6 +28,10 @@ Users upload a resume, pick target job titles and preferences, then:
 - Server jobs (cron) use `createAdminClient()` from `src/lib/supabase/admin.ts` (service role). Never use it in user request handlers.
 - Shared UI classes (`.btn`, `.input`, `.label`, `.card`) are in `src/app/globals.css`.
 
+## Deployment
+- Netlify site `jobpilot-eyal` builds from `main`; Supabase project `jobpilot` (ref `xluaeqfwojfymygwnwib`, eu-central-1).
+- The 15-minute job runs in GitHub Actions via `scripts/cron.ts` (no function time limit there), not on Netlify.
+
 ## Commands
 - `npm run dev` start locally (needs `.env.local`, see `.env.example`)
 - `npm run build` type-check and build
