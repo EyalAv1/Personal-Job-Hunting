@@ -56,6 +56,7 @@ type JSearchJob = {
   employer_name: string;
   job_apply_link: string;
   job_description?: string;
+  job_location?: string | null;
   job_city?: string | null;
   job_country?: string | null;
   job_is_remote?: boolean;
@@ -66,22 +67,51 @@ type JSearchJob = {
   job_employment_type?: string | null;
 };
 
+/**
+ * search-v2 wraps the job list with a pagination cursor (e.g. { data: { jobs, cursor } }),
+ * while v1 returned { data: [...] }. Accept either: find the first array of job objects.
+ */
+function findJobs(body: unknown, depth = 0): JSearchJob[] {
+  if (Array.isArray(body)) return body.filter((j): j is JSearchJob => Boolean(j && typeof j === "object" && "job_id" in j));
+  if (!body || typeof body !== "object" || depth > 3) return [];
+  for (const v of Object.values(body)) {
+    const found = findJobs(v, depth + 1);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+const COUNTRY_NAMES: Record<string, string> = { il: "Israel", us: "United States", gb: "United Kingdom", de: "Germany" };
+
+function withCountry(location: string | null, country: string | undefined): string | null {
+  if (!country) return location;
+  if (!location) return country;
+  // Drop a wrong or short country code at the end ("Raanana, US"), then add the full name.
+  const place = location.replace(/,\s*[A-Z]{2}$/, "");
+  return place.toLowerCase().includes(country.toLowerCase()) ? place : `${place}, ${country}`;
+}
+
 export async function jsearchSearch(title: string, location: string | null): Promise<JobInput[]> {
   const key = process.env.JSEARCH_API_KEY?.trim();
   if (!key) return [];
   // Searches run once a day, so look back 3 days to never miss a posting between runs.
   const params = new URLSearchParams({ query: location ? `${title} in ${location}` : title, date_posted: "3days" });
-  if (process.env.JSEARCH_COUNTRY) params.set("country", process.env.JSEARCH_COUNTRY);
-  const data = await getJson<{ data?: JSearchJob[] }>(
+  // Without a country JSearch defaults to the US. Most users are in Israel; override with JSEARCH_COUNTRY.
+  const country = (process.env.JSEARCH_COUNTRY?.trim() || "il").toLowerCase();
+  params.set("country", country);
+  const countryName = COUNTRY_NAMES[country];
+  const data = await getJson<unknown>(
     `https://api.openwebninja.com/jsearch/search-v2?${params}`,
     { headers: { "x-api-key": key } },
   );
-  return (data.data ?? []).map((j) => ({
+  return findJobs(data).map((j) => ({
     source: "jsearch",
     external_id: j.job_id,
     company: j.employer_name,
     title: j.job_title,
-    location: [j.job_city, j.job_country].filter(Boolean).join(", ") || null,
+    // search-v2 can report the country wrongly (Israeli cities as "US"), so prefer its location text.
+    // Every result is in the searched country, so name it: users write "Israel", not "IL".
+    location: withCountry(j.job_location || j.job_city || null, countryName),
     remote: j.job_is_remote ?? null,
     employment_type: j.job_employment_type ?? null,
     url: j.job_apply_link,
