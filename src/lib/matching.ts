@@ -46,7 +46,9 @@ export function tokens(s: string): string[] {
     .split(/[^a-z0-9+#.]+/)
     .map((t) => t.replace(/\.$/, ""))
     .filter((t) => t && !STOP.has(t))
-    .map((t) => SYNONYMS[t] ?? t);
+    .map((t) => SYNONYMS[t] ?? t)
+    // Light stemming so "solutions" matches "solution" and "engineers" matches "engineer".
+    .map((t) => (t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t));
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -127,12 +129,15 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   // Location and work mode
   const loc = (job.location ?? "").toLowerCase();
   const wantsRemote = p.work_modes.includes("remote");
+  const localJob = p.locations.some((l) => norm(l) && loc.includes(norm(l)));
   const locationOk =
     p.locations.length === 0 ||
-    p.locations.some((l) => norm(l) && loc.includes(norm(l))) ||
+    localJob ||
     (job.remote === true && wantsRemote) ||
     p.willing_to_relocate;
-  if (locationOk) score += 5;
+  // A job where the user wants to work matters a lot, so it reaches Claude even with a looser title.
+  if (localJob) score += 15;
+  else if (locationOk) score += 5;
   else if (loc) {
     score -= 15;
     concerns.push(fmt(m.location, { location: job.location ?? "" }));
@@ -148,4 +153,4 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
 }
 
 /** Rule score a job needs before it is worth asking Claude about it. */
-export const PREFILTER_THRESHOLD = 40;
+export const PREFILTER_THRESHOLD = 35;
