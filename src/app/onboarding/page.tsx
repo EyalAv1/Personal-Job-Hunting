@@ -33,7 +33,8 @@ export default async function OnboardingPage() {
 
       <section className="card">
         <h2 className="mb-4 text-lg font-semibold">{t.profile.lookingFor}</h2>
-        <PreferencesForm profile={(profile ?? {}) as Profile} />
+        {/* Remount when the profile changes (e.g. after a resume is read) so the fields show the new values. */}
+        <PreferencesForm key={profile?.updated_at} profile={(profile ?? {}) as Profile} />
       </section>
     </div>
   );
