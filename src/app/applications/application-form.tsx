@@ -7,7 +7,7 @@ import type { FormState } from "./actions";
 
 const SOURCES = [
   ["manual", "Other / manual"], ["linkedin", "LinkedIn"], ["company_site", "Company website"],
-  ["job_board", "Job board"], ["referral", "Referral"], ["recruiter", "Recruiter"],
+  ["job_board", "Job board"], ["referral", "Referral"], ["recruiter", "Recruiter"], ["auto", "Found by JobPilot"],
 ];
 
 export function ApplicationForm({

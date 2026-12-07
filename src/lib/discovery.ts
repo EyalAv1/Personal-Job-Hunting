@@ -1,0 +1,197 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchBoard, type Board } from "./sources/ats";
+import { adzunaSearch, jsearchSearch } from "./sources/search-apis";
+import type { JobInput } from "./sources/types";
+import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
+import { assessJobs, type CandidateProfile } from "./match-ai";
+
+/** Minimum minutes between runs of each source, so paid/limited APIs stay inside their quotas. */
+const INTERVAL_MIN = {
+  boards: Number(process.env.BOARDS_INTERVAL_MIN ?? 15),
+  adzuna: Number(process.env.ADZUNA_INTERVAL_MIN ?? 60),
+  jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 720),
+};
+/** Max jobs per user sent to Claude in one run; the rest wait for the next run. */
+const AI_BATCH = 20;
+/** Only consider jobs first seen in this window when matching. */
+const MATCH_WINDOW_DAYS = 14;
+
+type Admin = SupabaseClient;
+
+async function due(db: Admin, source: keyof typeof INTERVAL_MIN, now: Date) {
+  const { data } = await db.from("fetch_runs").select("last_run_at").eq("source", source).maybeSingle();
+  return !data || now.getTime() - new Date(data.last_run_at).getTime() >= (INTERVAL_MIN[source] - 1) * 60_000;
+}
+
+async function markRun(db: Admin, source: string, now: Date, result: unknown) {
+  await db.from("fetch_runs").upsert({ source, last_run_at: now.toISOString(), last_result: result });
+}
+
+/** Upserts jobs; returns how many were new. */
+async function saveJobs(db: Admin, jobs: JobInput[], now: Date): Promise<number> {
+  if (jobs.length === 0) return 0;
+  // De-duplicate within the batch (search APIs can repeat a job across queries).
+  const unique = [...new Map(jobs.map((j) => [`${j.source}:${j.external_id}`, j])).values()];
+  let created = 0;
+  for (let i = 0; i < unique.length; i += 200) {
+    const chunk = unique.slice(i, i + 200);
+    const keys = chunk.map((j) => j.external_id);
+    const { data: existing } = await db
+      .from("jobs")
+      .select("source, external_id")
+      .in("external_id", keys);
+    const seen = new Set((existing ?? []).map((e) => `${e.source}:${e.external_id}`));
+    created += chunk.filter((j) => !seen.has(`${j.source}:${j.external_id}`)).length;
+    const { error } = await db
+      .from("jobs")
+      .upsert(chunk.map((j) => ({ ...j, last_seen_at: now.toISOString() })), { onConflict: "source,external_id" });
+    if (error) throw new Error(`saving jobs: ${error.message}`);
+  }
+  return created;
+}
+
+async function fetchBoards(db: Admin, now: Date) {
+  const { data: boards } = await db.from("company_boards").select("id, provider, slug, company_name").eq("enabled", true);
+  let found = 0, created = 0;
+  const errors: string[] = [];
+  // A few boards at a time, to be polite to the ATS APIs.
+  const list = (boards ?? []) as (Board & { id: string })[];
+  for (let i = 0; i < list.length; i += 5) {
+    await Promise.all(
+      list.slice(i, i + 5).map(async (b) => {
+        try {
+          const jobs = await fetchBoard(b);
+          found += jobs.length;
+          created += await saveJobs(db, jobs, now);
+          await db.from("company_boards").update({ last_fetched_at: now.toISOString(), last_error: null }).eq("id", b.id);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          errors.push(`${b.provider}/${b.slug}: ${msg}`);
+          await db.from("company_boards").update({ last_fetched_at: now.toISOString(), last_error: msg }).eq("id", b.id);
+        }
+      }),
+    );
+  }
+  return { boards: list.length, found, created, errors };
+}
+
+async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
+  const titles = [...new Set(profiles.flatMap((p) => p.target_titles.map((t) => t.trim().toLowerCase())).filter(Boolean))];
+  const result: Record<string, unknown> = {};
+
+  if (process.env.ADZUNA_APP_ID && (await due(db, "adzuna", now))) {
+    const countries = (process.env.ADZUNA_COUNTRIES ?? "gb").split(",").map((c) => c.trim()).filter(Boolean);
+    const jobs: JobInput[] = [];
+    const errors: string[] = [];
+    for (const t of titles) for (const c of countries) {
+      try { jobs.push(...(await adzunaSearch(t, c))); } catch (e) { errors.push(String(e)); }
+    }
+    const r = { queries: titles.length * countries.length, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    await markRun(db, "adzuna", now, r);
+    result.adzuna = r;
+  }
+
+  if (process.env.JSEARCH_API_KEY && (await due(db, "jsearch", now))) {
+    const location = process.env.JSEARCH_LOCATION || null;
+    const jobs: JobInput[] = [];
+    const errors: string[] = [];
+    for (const t of titles) {
+      try { jobs.push(...(await jsearchSearch(t, location))); } catch (e) { errors.push(String(e)); }
+    }
+    const r = { queries: titles.length, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    await markRun(db, "jsearch", now, r);
+    result.jsearch = r;
+  }
+  return result;
+}
+
+const PROFILE_COLUMNS =
+  "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed";
+
+/** Scores recent jobs that a user hasn't been matched against yet. */
+async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, since: string) {
+  const { data: jobs } = await db
+    .from("jobs")
+    .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
+    .gte("first_seen_at", since)
+    .order("first_seen_at", { ascending: false })
+    .limit(2000);
+  if (!jobs?.length) return { evaluated: 0, ai: 0 };
+
+  const { data: done } = await db.from("job_matches").select("job_id").eq("user_id", profile.id).gte("created_at", since);
+  const doneIds = new Set((done ?? []).map((d) => d.job_id));
+  const fresh = jobs.filter((j) => !doneIds.has(j.id));
+
+  const scored = fresh.map((j) => ({ job: j, rule: ruleScore(profile, j) }));
+  const rejected = scored.filter((s) => s.rule.excluded || s.rule.score < PREFILTER_THRESHOLD);
+  const candidates = scored
+    .filter((s) => !s.rule.excluded && s.rule.score >= PREFILTER_THRESHOLD)
+    .sort((a, b) => b.rule.score - a.rule.score)
+    .slice(0, AI_BATCH);
+
+  const rows: Record<string, unknown>[] = rejected.map((s) => ({
+    user_id: profile.id,
+    job_id: s.job.id,
+    score: s.rule.score,
+    reasons: s.rule.reasons,
+    concerns: s.rule.concerns,
+    scored_by: "rules",
+  }));
+
+  let ai = 0;
+  if (candidates.length) {
+    try {
+      const salary = (j: (typeof jobs)[number]) =>
+        j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
+      const assessed = await assessJobs(
+        profile,
+        candidates.map((c) => ({ ...c.job, salary: salary(c.job) })),
+      );
+      const byId = new Map(assessed.map((a) => [a.job_id, a]));
+      for (const c of candidates) {
+        const a = byId.get(c.job.id);
+        if (!a) continue; // not returned: try again next run
+        ai++;
+        rows.push({ user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+      }
+    } catch (e) {
+      // Claude unavailable: fall back to the rule score so the feed still fills up.
+      console.error("assessJobs failed", e);
+      for (const c of candidates) {
+        rows.push({ user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
+      }
+    }
+  }
+
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.from("job_matches").upsert(rows.slice(i, i + 500), { onConflict: "user_id,job_id", ignoreDuplicates: true });
+    if (error) throw new Error(`saving matches: ${error.message}`);
+  }
+  return { evaluated: rows.length, ai };
+}
+
+/** One scheduled run: fetch from every source that is due, then match new jobs to every user. */
+export async function runDiscovery(db: Admin, now = new Date()) {
+  const { data: profiles } = await db.from("profiles").select(PROFILE_COLUMNS).not("onboarded_at", "is", null);
+  const users = (profiles ?? []) as (MatchProfile & CandidateProfile)[];
+
+  const result: Record<string, unknown> = { at: now.toISOString(), users: users.length };
+  if (await due(db, "boards", now)) {
+    result.boards = await fetchBoards(db, now);
+    await markRun(db, "boards", now, result.boards);
+  }
+  Object.assign(result, await fetchSearchApis(db, users, now));
+
+  const since = new Date(now.getTime() - MATCH_WINDOW_DAYS * 86_400_000).toISOString();
+  const matches: Record<string, unknown> = {};
+  for (const u of users) {
+    try {
+      matches[u.id] = await matchUser(db, u, since);
+    } catch (e) {
+      matches[u.id] = { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  result.matches = matches;
+  return result;
+}
