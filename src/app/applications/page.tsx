@@ -3,15 +3,18 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { STATUSES, type Application } from "@/lib/statuses";
 import { appliedCounts, safeTimeZone } from "@/lib/stats";
+import { fmt, longDate } from "@/lib/i18n";
+import { getDict } from "@/lib/i18n/server";
 import { StatusSelect } from "./status-select";
 
 export default async function ApplicationsPage() {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
 
-  const [{ data: profile }, { data: apps }] = await Promise.all([
+  const [{ data: profile }, { data: apps }, { locale, t }] = await Promise.all([
     supabase.from("profiles").select("onboarded_at, daily_goal, timezone").eq("id", user.id).single(),
     supabase.from("applications").select("*").order("updated_at", { ascending: false }),
+    getDict(),
   ]);
   if (!profile?.onboarded_at) redirect("/onboarding");
 
@@ -22,18 +25,18 @@ export default async function ApplicationsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Applications</h1>
+          <h1 className="text-2xl font-semibold">{t.applications.title}</h1>
           <p className="text-sm text-slate-600">
-            Applied today: <strong>{today}</strong> / {profile.daily_goal} goal · This month:{" "}
-            <strong>{month}</strong> · Total tracked: <strong>{applications.length}</strong>
+            {t.applications.appliedToday} <bdi dir="ltr"><strong>{today}</strong> / {profile.daily_goal}</bdi> {t.applications.goal} ·{" "}
+            {t.applications.thisMonth} <strong>{month}</strong> · {t.applications.totalTracked} <strong>{applications.length}</strong>
           </p>
         </div>
-        <Link href="/applications/new" className="btn">+ Add a job</Link>
+        <Link href="/applications/new" className="btn">{t.applications.addJob}</Link>
       </div>
 
       {applications.length === 0 ? (
         <div className="card text-center text-slate-600">
-          No applications yet. Add jobs you&apos;ve already applied to so your stats start from day one.
+          {t.applications.empty}
         </div>
       ) : (
         <div className="flex gap-4 overflow-x-auto pb-4">
@@ -42,7 +45,7 @@ export default async function ApplicationsPage() {
             return (
               <section key={s.id} className="w-72 shrink-0">
                 <h2 className="mb-2 flex items-center justify-between text-sm font-semibold">
-                  <span className={`rounded px-2 py-0.5 ${s.color}`}>{s.label}</span>
+                  <span className={`rounded px-2 py-0.5 ${s.color}`}>{t.status[s.id]}</span>
                   <span className="text-slate-500">{items.length}</span>
                 </h2>
                 <div className="space-y-2">
@@ -54,7 +57,7 @@ export default async function ApplicationsPage() {
                       <p className="text-slate-600">{a.company}{a.location ? ` · ${a.location}` : ""}</p>
                       {a.applied_at && (
                         <p className="text-xs text-slate-500">
-                          Applied {new Date(a.applied_at).toLocaleDateString()}
+                          {fmt(t.applications.appliedOn, { date: longDate(a.applied_at, locale) })}
                         </p>
                       )}
                       <div className="mt-2"><StatusSelect id={a.id} status={a.status} /></div>

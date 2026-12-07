@@ -5,13 +5,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { STATUS_IDS } from "@/lib/statuses";
+import type { Dict } from "@/lib/i18n";
+import { getDict } from "@/lib/i18n/server";
 
 export type FormState = { error?: string };
 
-const ApplicationInput = z.object({
-  company: z.string().trim().min(1, "Company is required"),
-  title: z.string().trim().min(1, "Job title is required"),
-  url: z.string().trim().url("Enter a full link starting with https://").or(z.literal("")).transform((v) => v || null),
+const applicationInput = (t: Dict) => z.object({
+  company: z.string().trim().min(1, t.applications.errCompany),
+  title: z.string().trim().min(1, t.applications.errTitle),
+  url: z.string().trim().url(t.applications.errUrl).or(z.literal("")).transform((v) => v || null),
   location: z.string().trim().transform((v) => v || null),
   source: z.string().trim().min(1).default("manual"),
   status: z.enum(STATUS_IDS),
@@ -21,9 +23,10 @@ const ApplicationInput = z.object({
   notes: z.string().trim().transform((v) => v || null),
 });
 
-function readForm(formData: FormData) {
+async function readForm(formData: FormData) {
   const get = (k: string) => String(formData.get(k) ?? "");
-  return ApplicationInput.safeParse({
+  const { t } = await getDict();
+  return applicationInput(t).safeParse({
     company: get("company"),
     title: get("title"),
     url: get("url"),
@@ -40,7 +43,7 @@ function readForm(formData: FormData) {
 export async function createApplication(_: FormState, formData: FormData): Promise<FormState> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
-  const parsed = readForm(formData);
+  const parsed = await readForm(formData);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const row = { ...parsed.data, user_id: user.id };
@@ -55,7 +58,7 @@ export async function createApplication(_: FormState, formData: FormData): Promi
 export async function updateApplication(id: string, _: FormState, formData: FormData): Promise<FormState> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
-  const parsed = readForm(formData);
+  const parsed = await readForm(formData);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const { error } = await supabase.from("applications").update(parsed.data).eq("id", id);

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getDict } from "@/lib/i18n/server";
 
 export type AuthState = { error?: string; message?: string };
 
@@ -29,5 +30,5 @@ export async function signUp(_: AuthState, formData: FormData): Promise<AuthStat
   });
   if (error) return { error: error.message };
   if (data.session) redirect("/onboarding");
-  return { message: "Check your email to confirm your account, then sign in." };
+  return { message: (await getDict()).t.login.checkEmail };
 }

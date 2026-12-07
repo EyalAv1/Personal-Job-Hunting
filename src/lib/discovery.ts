@@ -107,7 +107,7 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
 }
 
 const PROFILE_COLUMNS =
-  "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed";
+  "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed, language";
 
 /** Scores recent jobs that a user hasn't been matched against yet. */
 async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, since: string) {
