@@ -10,7 +10,8 @@ import { assessJobs, type CandidateProfile } from "./match-ai";
 const INTERVAL_MIN = {
   boards: Number(process.env.BOARDS_INTERVAL_MIN ?? 15),
   adzuna: Number(process.env.ADZUNA_INTERVAL_MIN ?? 60),
-  jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 720),
+  // Once a day: the free plan allows 200 requests a month.
+  jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 1440),
 };
 /** Max jobs per user sent to Claude in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
@@ -93,14 +94,22 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
   }
 
   if (process.env.JSEARCH_API_KEY && (await due(db, "jsearch", now))) {
-    const location = process.env.JSEARCH_LOCATION || null;
+    // One query per (title, the user's first location), so results are local to each user.
+    const queries = new Map<string, [string, string | null]>();
+    for (const p of profiles) {
+      const location = p.locations[0]?.trim() || process.env.JSEARCH_LOCATION || null;
+      for (const t of p.target_titles.map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+        queries.set(`${t}|${location ?? ""}`, [t, location]);
+      }
+    }
     const jobs: JobInput[] = [];
     const errors: string[] = [];
-    for (const t of titles) {
+    for (const [t, location] of queries.values()) {
       try { jobs.push(...(await jsearchSearch(t, location))); } catch (e) { errors.push(String(e)); }
     }
-    const r = { queries: titles.length, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
-    await markRun(db, "jsearch", now, r);
+    const r = { queries: queries.size, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    // If every query failed (e.g. a bad key), don't wait a whole day to try again.
+    if (errors.length < queries.size) await markRun(db, "jsearch", now, r);
     result.jsearch = r;
   }
   return result;

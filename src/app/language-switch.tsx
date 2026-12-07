@@ -16,7 +16,7 @@ export function LanguageSwitch() {
       title={t.nav.switchToLabel}
       disabled={pending}
       onClick={() => start(() => setLanguage(other))}
-      className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+      className="rounded-md border border-white/15 px-2 py-1 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-60"
     >
       {t.nav.switchTo}
     </button>

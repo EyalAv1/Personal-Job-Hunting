@@ -25,8 +25,8 @@ export default async function ApplicationsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">{t.applications.title}</h1>
-          <p className="text-sm text-slate-600">
+          <h1 className="font-display text-2xl font-bold">{t.applications.title}</h1>
+          <p className="text-sm text-slate-400">
             {t.applications.appliedToday} <bdi dir="ltr"><strong>{today}</strong> / {profile.daily_goal}</bdi> {t.applications.goal} ·{" "}
             {t.applications.thisMonth} <strong>{month}</strong> · {t.applications.totalTracked} <strong>{applications.length}</strong>
           </p>
@@ -35,7 +35,7 @@ export default async function ApplicationsPage() {
       </div>
 
       {applications.length === 0 ? (
-        <div className="card text-center text-slate-600">
+        <div className="card text-center text-slate-400">
           {t.applications.empty}
         </div>
       ) : (
@@ -50,11 +50,11 @@ export default async function ApplicationsPage() {
                 </h2>
                 <div className="space-y-2">
                   {items.map((a) => (
-                    <article key={a.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm shadow-sm">
-                      <Link href={`/applications/${a.id}`} className="font-medium hover:text-blue-700">
+                    <article key={a.id} className="rounded-md border border-white/10 bg-white/5 p-3 text-sm shadow-sm">
+                      <Link href={`/applications/${a.id}`} className="font-medium hover:text-cyan-300">
                         {a.title}
                       </Link>
-                      <p className="text-slate-600">{a.company}{a.location ? ` · ${a.location}` : ""}</p>
+                      <p className="text-slate-400">{a.company}{a.location ? ` · ${a.location}` : ""}</p>
                       {a.applied_at && (
                         <p className="text-xs text-slate-500">
                           {fmt(t.applications.appliedOn, { date: longDate(a.applied_at, locale) })}

@@ -25,7 +25,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
   return (
     <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-3">
       <div className="card lg:col-span-2">
-        <h1 className="mb-6 text-2xl font-semibold">{fmtRich(t.applications.at, { title: app.title, company: app.company })}</h1>
+        <h1 className="mb-6 font-display text-2xl font-bold">{fmtRich(t.applications.at, { title: app.title, company: app.company })}</h1>
         <ApplicationForm action={updateApplication.bind(null, id)} app={app as Application} />
       </div>
       <aside className="space-y-6">
@@ -41,7 +41,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
           </ol>
         </div>
         <form action={deleteApplication.bind(null, id)}>
-          <button className="text-sm text-red-600 hover:underline">{t.applications.delete}</button>
+          <button className="text-sm text-rose-400 hover:underline">{t.applications.delete}</button>
         </form>
       </aside>
     </div>

@@ -25,9 +25,9 @@ type Row = {
 const TABS = ["new", "ready", "saved", "applied"] as const;
 
 function scoreColor(s: number) {
-  if (s >= 85) return "bg-green-100 text-green-800";
-  if (s >= 70) return "bg-blue-100 text-blue-800";
-  return "bg-slate-100 text-slate-700";
+  if (s >= 85) return "bg-emerald-400/15 text-emerald-300";
+  if (s >= 70) return "bg-cyan-400/15 text-cyan-300";
+  return "bg-white/10 text-slate-300";
 }
 
 function money(n: number) {
@@ -68,12 +68,12 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div>
-          <h1 className="text-2xl font-semibold">{tj.title}</h1>
-          <p className="text-sm text-slate-600">
+          <h1 className="font-display text-2xl font-bold">{tj.title}</h1>
+          <p className="text-sm text-slate-400">
             {fmt(tj.intro, { n: profile.min_match_score })} (
-            <Link href="/onboarding" className="text-blue-700 hover:underline">{tj.change}</Link>).
+            <Link href="/onboarding" className="text-cyan-300 hover:underline">{tj.change}</Link>).
           </p>
         </div>
 
@@ -82,7 +82,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
             <Link
               key={id}
               href={`/jobs?tab=${id}`}
-              className={`rounded-md px-3 py-1.5 ${id === tab ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`}
+              className={`rounded-full px-4 py-1.5 ${id === tab ? "bg-gradient-to-r from-cyan-400 to-violet-400 font-semibold text-on-accent shadow-lg shadow-cyan-500/20" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
             >
               {tj.tabs[id]}
             </Link>
@@ -90,7 +90,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
         </nav>
 
         {rows.length === 0 ? (
-          <div className="card text-center text-slate-600">
+          <div className="card text-center text-slate-400">
             {tab === "ready"
               ? tj.emptyReady
               : tab === "new"
@@ -105,7 +105,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h2 className="text-lg font-semibold" dir="auto">{j.title}</h2>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-slate-400">
                       {j.company}
                       {j.location ? ` · ${j.location}` : ""}
                       {j.remote ? ` · ${tj.remote}` : ""}
@@ -123,8 +123,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                 </div>
                 {(r.reasons.length > 0 || r.concerns.length > 0) && (
                   <ul className="space-y-1 text-sm">
-                    {r.reasons.map((x) => <li key={x} className="text-slate-700" dir="auto">✓ {x}</li>)}
-                    {r.concerns.map((x) => <li key={x} className="text-amber-800" dir="auto">! {x}</li>)}
+                    {r.reasons.map((x) => <li key={x} className="text-slate-300" dir="auto">✓ {x}</li>)}
+                    {r.concerns.map((x) => <li key={x} className="text-amber-300" dir="auto">! {x}</li>)}
                   </ul>
                 )}
                 {r.cover_letter && <PreparedApplication coverLetter={r.cover_letter} pitch={r.pitch} />}
@@ -138,7 +138,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
       <aside className="space-y-4">
         <div className="card p-5">
           <h2 className="font-semibold">{tj.watchTitle}</h2>
-          <p className="mb-3 text-sm text-slate-600">
+          <p className="mb-3 text-sm text-slate-400">
             {tj.watchIntro} {boardCount ? fmt(tj.watchedSoFar, { n: boardCount }) : ""}
           </p>
           <WatchForm />

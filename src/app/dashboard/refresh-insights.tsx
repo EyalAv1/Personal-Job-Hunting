@@ -17,7 +17,7 @@ export function RefreshInsights() {
       >
         {pending ? t.dashboard.thinking : t.dashboard.refresh}
       </button>
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-xs text-rose-400">{error}</p>}
     </div>
   );
 }

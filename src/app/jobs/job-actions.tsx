@@ -31,13 +31,13 @@ export function JobActions({ jobId, url, status, prepared }: { jobId: string; ur
             <button className="btn-secondary" disabled={pending} onClick={() => start(() => trackJob(jobId, "saved"))}>
               {t.jobs.save}
             </button>
-            <button className="text-sm text-slate-500 hover:text-slate-800" disabled={pending} onClick={() => start(() => dismissJob(jobId))}>
+            <button className="text-sm text-slate-500 hover:text-white" disabled={pending} onClick={() => start(() => dismissJob(jobId))}>
               {t.jobs.notForMe}
             </button>
           </>
         )}
       </div>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-rose-400">{error}</p>}
     </div>
   );
 }
@@ -48,7 +48,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      className="text-xs text-blue-700 hover:underline"
+      className="text-xs text-cyan-300 hover:underline"
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setCopied(true);
@@ -63,20 +63,20 @@ function CopyButton({ text }: { text: string }) {
 export function PreparedApplication({ coverLetter, pitch }: { coverLetter: string; pitch: string | null }) {
   const { t } = useT();
   return (
-    <details className="rounded-md border border-green-200 bg-green-50 p-3 text-sm">
-      <summary className="cursor-pointer font-medium text-green-900">{t.jobs.prepared}</summary>
+    <details className="rounded-md border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-emerald-200">{t.jobs.prepared}</summary>
       <div className="mt-3 space-y-3">
         <div>
           <div className="mb-1 flex items-center justify-between"><span className="font-medium">{t.jobs.coverLetter}</span><CopyButton text={coverLetter} /></div>
-          <p className="whitespace-pre-wrap rounded bg-white p-3 text-slate-800" dir="auto">{coverLetter}</p>
+          <p className="whitespace-pre-wrap rounded bg-white/5 p-3 text-slate-200" dir="auto">{coverLetter}</p>
         </div>
         {pitch && (
           <div>
             <div className="mb-1 flex items-center justify-between"><span className="font-medium">{t.jobs.pitch}</span><CopyButton text={pitch} /></div>
-            <p className="whitespace-pre-wrap rounded bg-white p-3 text-slate-800" dir="auto">{pitch}</p>
+            <p className="whitespace-pre-wrap rounded bg-white/5 p-3 text-slate-200" dir="auto">{pitch}</p>
           </div>
         )}
-        <p className="text-xs text-slate-600">{t.jobs.preparedHelp}</p>
+        <p className="text-xs text-slate-400">{t.jobs.preparedHelp}</p>
       </div>
     </details>
   );
