@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { parseResume } from "@/lib/resume";
 import { safeTimeZone } from "@/lib/stats";
+import { LOCALE_COOKIE, fmt, isLocale } from "@/lib/i18n";
+import { getDict } from "@/lib/i18n/server";
+import { cookies } from "next/headers";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -13,18 +16,19 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export async function uploadResume(_: ActionState, formData: FormData): Promise<ActionState> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
+  const { t } = await getDict();
 
   const file = formData.get("resume");
-  if (!(file instanceof File) || file.size === 0) return { error: "Choose a PDF file." };
-  if (file.type !== "application/pdf") return { error: "Only PDF resumes are supported for now." };
-  if (file.size > MAX_BYTES) return { error: "The file is larger than 5 MB." };
+  if (!(file instanceof File) || file.size === 0) return { error: t.errors.choosePdf };
+  if (file.type !== "application/pdf") return { error: t.errors.pdfOnly };
+  if (file.size > MAX_BYTES) return { error: t.errors.tooLarge };
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const path = `${user.id}/resume-${Date.now()}.pdf`;
   const { error: uploadError } = await supabase.storage
     .from("resumes")
     .upload(path, bytes, { contentType: "application/pdf" });
-  if (uploadError) return { error: `Upload failed: ${uploadError.message}` };
+  if (uploadError) return { error: fmt(t.errors.uploadFailed, { message: uploadError.message }) };
 
   let parsed;
   try {
@@ -33,7 +37,7 @@ export async function uploadResume(_: ActionState, formData: FormData): Promise<
     console.error("resume parse failed", e);
     // Keep the file; the user can still fill the form by hand.
     await supabase.from("profiles").update({ resume_path: path }).eq("id", user.id);
-    return { error: "We saved your resume but couldn't read it automatically. Please fill in the form below." };
+    return { error: t.errors.parseFailed };
   }
 
   const { data: current } = await supabase
@@ -79,9 +83,13 @@ const text = (v: FormDataEntryValue | null) => (String(v ?? "").trim() || null);
 export async function savePreferences(_: ActionState, formData: FormData): Promise<ActionState> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
+  const { locale, t } = await getDict();
 
   const targetTitles = list(formData.get("target_titles"));
-  if (targetTitles.length === 0) return { error: "Add at least one job title you're looking for." };
+  if (targetTitles.length === 0) return { error: t.errors.needTitle };
+  const requested = formData.get("language");
+  const language = isLocale(requested) ? requested : locale;
+  const languageChanged = language !== locale;
 
   const applyMode = String(formData.get("apply_mode") ?? "manual");
   const { error } = await supabase
@@ -116,11 +124,15 @@ export async function savePreferences(_: ActionState, formData: FormData): Promi
       timezone: safeTimeZone(text(formData.get("timezone"))),
       daily_email: formData.get("daily_email") === "on",
       email_hour: Math.min(23, Math.max(0, num(formData.get("email_hour")) ?? 20)),
+      language,
+      // Cached suggestions are in the old language: drop them so they're rebuilt.
+      ...(languageChanged ? { insights: null, insights_at: null } : {}),
       onboarded_at: new Date().toISOString(),
     })
     .eq("id", user.id);
   if (error) return { error: error.message };
 
+  (await cookies()).set(LOCALE_COOKIE, language, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
   revalidatePath("/", "layout");
   redirect("/dashboard");
 }

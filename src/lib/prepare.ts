@@ -31,7 +31,8 @@ export async function prepareApplication(profile: ApplicantProfile, job: JobToAp
     max_tokens: 16000,
     system:
       "You write job application materials for the applicant described below. Use only facts from their resume; never invent experience, numbers or employers. " +
-      "Connect their most relevant experience to the specific requirements in the posting. Warm, direct, confident; no clichés. Sign with their name.",
+      "Connect their most relevant experience to the specific requirements in the posting. Warm, direct, confident; no clichés. Sign with their name. " +
+      "Write in the same language as the job posting (an English posting gets an English letter, a Hebrew posting a Hebrew one).",
     output_config: { effort: "medium", format: betaZodOutputFormat(Prepared) },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",

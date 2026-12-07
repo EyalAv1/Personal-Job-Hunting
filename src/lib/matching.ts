@@ -2,6 +2,7 @@
  * Fast rule-based pre-scoring. Runs for every (user, new job) pair, so it must be cheap.
  * Only jobs that pass here are sent to Claude for a proper fit assessment.
  */
+import { dict, fmt, isLocale } from "./i18n";
 
 export type MatchProfile = {
   id: string;
@@ -15,6 +16,8 @@ export type MatchProfile = {
   excluded_companies: string[];
   preferred_companies: string[];
   min_match_score: number;
+  /** UI language; reasons are written in it. */
+  language?: string | null;
 };
 
 export type MatchJob = {
@@ -82,15 +85,16 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   const reasons: string[] = [];
   const concerns: string[] = [];
   const company = norm(job.company);
+  const m = dict(isLocale(p.language) ? p.language : "en").match;
 
   if (p.excluded_companies.some((c) => norm(c) && company.includes(norm(c)))) {
-    return { score: 0, reasons, concerns: ["Company is on your skip list"], excluded: true };
+    return { score: 0, reasons, concerns: [m.skipList], excluded: true };
   }
 
   const title = titleSimilarity(job.title, p.target_titles);
   let score = title * 60;
-  if (title >= 0.75) reasons.push("Title matches what you're looking for");
-  else if (title < 0.4) concerns.push("Title is different from your target titles");
+  if (title >= 0.75) reasons.push(m.titleMatches);
+  else if (title < 0.4) concerns.push(m.titleDiffers);
 
   // Skills mentioned in the posting
   const text = `${job.title}\n${job.description ?? ""}`.toLowerCase();
@@ -101,7 +105,7 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
       return new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(text);
     });
     score += Math.min(1, found.length / Math.min(6, skills.length)) * 25;
-    if (found.length) reasons.push(`Mentions your skills: ${found.slice(0, 5).join(", ")}`);
+    if (found.length) reasons.push(fmt(m.skills, { skills: found.slice(0, 5).join(", ") }));
   } else {
     score += 10;
   }
@@ -114,7 +118,7 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
     if (Math.abs(gap) <= 1) score += 10;
     else {
       score -= 10 * (Math.abs(gap) - 1);
-      concerns.push(gap > 0 ? "Seems more senior than you" : "Seems more junior than you");
+      concerns.push(gap > 0 ? m.moreSenior : m.moreJunior);
     }
   } else {
     score += 5;
@@ -131,13 +135,13 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   if (locationOk) score += 5;
   else if (loc) {
     score -= 15;
-    concerns.push(`Location: ${job.location}`);
+    concerns.push(fmt(m.location, { location: job.location ?? "" }));
   }
-  if (job.remote === true && wantsRemote) reasons.push("Remote");
+  if (job.remote === true && wantsRemote) reasons.push(m.remote);
 
   if (p.preferred_companies.some((c) => norm(c) && company.includes(norm(c)))) {
     score += 10;
-    reasons.push("One of your dream companies");
+    reasons.push(m.dream);
   }
 
   return { score: Math.max(0, Math.min(100, Math.round(score))), reasons, concerns, excluded: false };

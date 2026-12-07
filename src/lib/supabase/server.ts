@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { cache } from "react";
 
 /** Supabase client for Server Components, Server Actions and Route Handlers. */
 export async function createClient() {
@@ -26,9 +27,9 @@ export async function createClient() {
   );
 }
 
-/** Returns the signed-in user or null. */
-export async function getUser() {
+/** Returns the signed-in user or null. Cached per request, so the layout and page share one lookup. */
+export const getUser = cache(async () => {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   return { supabase, user: data.user };
-}
+});

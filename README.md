@@ -38,3 +38,11 @@ Find jobs that fit your resume and track every application. See `CLAUDE.md` for 
 - **Scoring**: a quick rule score (title, skills, seniority, location, skip list) filters every new job; the best 20 per user per run are scored by Claude with reasons and concerns.
 - **Schedule it**: the GitHub Actions workflow above does this. Alternatively run `supabase/scheduler.sql` in the Supabase SQL editor with your app URL and `CRON_SECRET` filled in. It uses pg_cron + pg_net to call the route every 15 minutes.
 - **Run it by hand**: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/discover`
+
+## Testing changes before release (QA)
+
+1. Every change lands first on the `qa` branch, through a pull request.
+2. Netlify builds `qa` as its own site: https://qa--jobpilot-eyal.netlify.app. Check the change there.
+3. When it looks right, open a pull request from `qa` into `main` and merge it. That updates https://jobpilot-eyal.netlify.app.
+
+QA uses the same database as the live site, so you can sign in with your normal account.
