@@ -13,8 +13,9 @@ const INTERVAL_MIN = {
   // Once a day: the free plan allows 200 requests a month.
   jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 1440),
 };
-/** Max jobs per user sent to Claude in one run; the rest wait for the next run. */
+/** Jobs per Claude request, and max per user in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
+const AI_PER_RUN = 100;
 /** Only consider jobs first seen in this window when matching. */
 const MATCH_WINDOW_DAYS = 14;
 
@@ -151,7 +152,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
   const candidates = scored
     .filter((s) => !s.rule.excluded && s.rule.score >= PREFILTER_THRESHOLD)
     .sort((a, b) => b.rule.score - a.rule.score)
-    .slice(0, AI_BATCH);
+    .slice(0, AI_PER_RUN);
 
   const scored_at = now.toISOString();
   const rows: Record<string, unknown>[] = rejected.map((s) => ({
@@ -165,29 +166,30 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
   }));
 
   let ai = 0;
-  if (candidates.length) {
-    try {
-      const salary = (j: (typeof jobs)[number]) =>
-        j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
-      const assessed = await assessJobs(
-        profile,
-        candidates.map((c) => ({ ...c.job, salary: salary(c.job) })),
-      );
-      const byId = new Map(assessed.map((a) => [a.job_id, a]));
-      for (const c of candidates) {
-        const a = byId.get(c.job.id);
-        if (!a) continue; // not returned: try again next run
-        ai++;
-        rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+  const salary = (j: (typeof jobs)[number]) =>
+    j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
+  const batches: (typeof candidates)[] = [];
+  for (let i = 0; i < candidates.length; i += AI_BATCH) batches.push(candidates.slice(i, i + AI_BATCH));
+  await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const assessed = await assessJobs(profile, batch.map((c) => ({ ...c.job, salary: salary(c.job) })));
+        const byId = new Map(assessed.map((a) => [a.job_id, a]));
+        for (const c of batch) {
+          const a = byId.get(c.job.id);
+          if (!a) continue; // not returned: try again next run
+          ai++;
+          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+        }
+      } catch (e) {
+        // Claude unavailable: fall back to the rule score so the feed still fills up.
+        console.error("assessJobs failed", e);
+        for (const c of batch) {
+          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
+        }
       }
-    } catch (e) {
-      // Claude unavailable: fall back to the rule score so the feed still fills up.
-      console.error("assessJobs failed", e);
-      for (const c of candidates) {
-        rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
-      }
-    }
-  }
+    }),
+  );
 
   for (let i = 0; i < rows.length; i += 500) {
     // Updating a rescored match keeps its status, prepared application and first-found time.
