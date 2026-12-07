@@ -56,6 +56,7 @@ type JSearchJob = {
   employer_name: string;
   job_apply_link: string;
   job_description?: string;
+  job_location?: string | null;
   job_city?: string | null;
   job_country?: string | null;
   job_is_remote?: boolean;
@@ -96,7 +97,8 @@ export async function jsearchSearch(title: string, location: string | null): Pro
     external_id: j.job_id,
     company: j.employer_name,
     title: j.job_title,
-    location: [j.job_city, j.job_country].filter(Boolean).join(", ") || null,
+    // search-v2 can report the country wrongly (Israeli cities as "US"), so prefer its location text.
+    location: j.job_location || [j.job_city, j.job_country].filter(Boolean).join(", ") || null,
     remote: j.job_is_remote ?? null,
     employment_type: j.job_employment_type ?? null,
     url: j.job_apply_link,
