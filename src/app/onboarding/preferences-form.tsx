@@ -31,6 +31,8 @@ export type Profile = {
   auto_apply_daily_cap?: number;
   min_match_score?: number;
   timezone?: string | null;
+  daily_email?: boolean;
+  email_hour?: number;
   onboarded_at?: string | null;
 };
 
@@ -156,18 +158,29 @@ export function PreferencesForm({ profile: p }: { profile: Profile }) {
         <Field label="Daily applications goal">
           <input className="input" name="daily_goal" type="number" min="1" defaultValue={p.daily_goal ?? 5} />
         </Field>
-        <Field label="Applying" hint="Automatic applying arrives in a later version; your choice is saved now.">
-          <select className="input" name="apply_mode" defaultValue={p.apply_mode ?? "manual"}>
-            <option value="manual">Manual: I apply myself</option>
-            <option value="review">Review first: prepare applications, I approve each one</option>
-            <option value="auto">Automatic: apply for me and email a daily report</option>
+        <Field label="Applying" hint="Job sites only accept applications sent by you, so JobPilot prepares them and you submit with one click.">
+          <select className="input" name="apply_mode" defaultValue={p.apply_mode === "auto" ? "review" : (p.apply_mode ?? "manual")}>
+            <option value="manual">Manual: I prepare applications when I want to</option>
+            <option value="review">Prepare applications for me: cover letters written automatically for my best matches</option>
           </select>
         </Field>
-        <Field label="Max automatic applications per day">
+        <Field label="Max prepared applications per day">
           <input className="input" name="auto_apply_daily_cap" type="number" min="0" defaultValue={p.auto_apply_daily_cap ?? 10} />
         </Field>
         <Field label="Minimum match score to suggest or apply (0–100)">
           <input className="input" name="min_match_score" type="number" min="0" max="100" defaultValue={p.min_match_score ?? 70} />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-2 font-medium">Daily email</legend>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="daily_email" defaultChecked={p.daily_email ?? true} /> Send me a daily report
+        </label>
+        <Field label="Send it at" hint="In your time zone">
+          <select className="input" name="email_hour" defaultValue={p.email_hour ?? 20}>
+            {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
+          </select>
         </Field>
       </fieldset>
 

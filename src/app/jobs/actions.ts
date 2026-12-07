@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { parseBoardUrl } from "@/lib/sources/ats";
+import { APPLICANT_COLUMNS, prepareApplication, type ApplicantProfile } from "@/lib/prepare";
 
 export type WatchState = { error?: string; message?: string };
 
@@ -77,4 +78,31 @@ export async function watchCompany(_: WatchState, formData: FormData): Promise<W
 
   revalidatePath("/jobs");
   return { message: `Added ${name}. Its jobs will appear after the next search run (within 15 minutes).` };
+}
+
+/** Writes a tailored cover letter and pitch for one matched job, on demand. */
+export async function prepareJob(jobId: string): Promise<{ error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) redirect("/login");
+  z.string().uuid().parse(jobId);
+
+  const [{ data: profile }, { data: job }] = await Promise.all([
+    supabase.from("profiles").select(APPLICANT_COLUMNS).eq("id", user.id).single(),
+    supabase.from("jobs").select("company, title, location, description").eq("id", jobId).single(),
+  ]);
+  if (!profile || !job) return { error: "Job not found" };
+
+  try {
+    const p = await prepareApplication(profile as unknown as ApplicantProfile, job);
+    await supabase
+      .from("job_matches")
+      .update({ cover_letter: p.cover_letter, pitch: p.pitch, prepared_at: new Date().toISOString() })
+      .eq("user_id", user.id)
+      .eq("job_id", jobId);
+  } catch (e) {
+    console.error("prepareJob failed", e);
+    return { error: "Couldn't write the cover letter right now. Please try again." };
+  }
+  revalidatePath("/jobs");
+  return {};
 }
