@@ -85,7 +85,8 @@ export async function jsearchSearch(title: string, location: string | null): Pro
   if (!key) return [];
   // Searches run once a day, so look back 3 days to never miss a posting between runs.
   const params = new URLSearchParams({ query: location ? `${title} in ${location}` : title, date_posted: "3days" });
-  if (process.env.JSEARCH_COUNTRY) params.set("country", process.env.JSEARCH_COUNTRY);
+  // Without a country JSearch defaults to the US. Most users are in Israel; override with JSEARCH_COUNTRY.
+  params.set("country", process.env.JSEARCH_COUNTRY?.trim() || "il");
   const data = await getJson<unknown>(
     `https://api.openwebninja.com/jsearch/search-v2?${params}`,
     { headers: { "x-api-key": key } },
