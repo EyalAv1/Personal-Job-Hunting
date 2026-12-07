@@ -5,14 +5,25 @@ Find jobs that fit your resume and track every application. See `CLAUDE.md` for 
 ## Setup
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In the Supabase SQL editor, run `supabase/migrations/0001_init.sql` (or `supabase db push` with the CLI).
+2. In the Supabase SQL editor, run the files in `supabase/migrations/` in order (or `supabase db push` with the CLI).
 3. In Supabase, Authentication > URL Configuration: set the Site URL to `http://localhost:3000` (and your production URL later). To use the confirmation link route, set the "Confirm signup" email template link to
    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/onboarding`.
 4. Get a Claude API key at [platform.claude.com](https://platform.claude.com).
-5. Copy `.env.example` to `.env.local` and fill in the three values.
+5. Copy `.env.example` to `.env.local` and fill in the values (the Adzuna and JSearch keys are optional).
 6. `npm install` then `npm run dev`, and open http://localhost:3000.
 
 ## What works today (step 1)
 - Sign up / sign in with email and password.
 - Onboarding: upload a PDF resume; Claude reads it and pre-fills skills, seniority, experience, languages, links and suggested job titles. Then set preferences (titles, locations, work mode, salary, notice period, companies to prefer or skip, daily goal, apply mode).
 - Applications board grouped by status, quick status change, add jobs applied elsewhere, edit page with a status timeline. Applied today / this month counters.
+- Dashboard (step 2): today / week / month vs. goal, daily chart, funnel, response and interview rates, stage timings, best sources and titles.
+- Jobs for you (step 3): a ranked feed of new jobs scored against your profile, with save / "I applied" / dismiss. Users can add company career boards (Greenhouse, Lever, Ashby) to watch.
+
+## Automatic job search (every 15 minutes)
+
+`/api/cron/discover` fetches new jobs and scores them for every user. It needs `SUPABASE_SECRET_KEY` and `CRON_SECRET`.
+
+- **Sources**: watched company boards on Greenhouse, Lever and Ashby (free, no keys), plus optional Adzuna and JSearch keyword search for each target title. Each source has its own minimum interval so free API quotas last (boards 15 min, Adzuna 60 min, JSearch 12 h; change with `*_INTERVAL_MIN`).
+- **Scoring**: a quick rule score (title, skills, seniority, location, skip list) filters every new job; the best 20 per user per run are scored by Claude with reasons and concerns.
+- **Schedule it**: after deploying, run `supabase/scheduler.sql` in the Supabase SQL editor with your app URL and `CRON_SECRET` filled in. It uses pg_cron + pg_net to call the route every 15 minutes.
+- **Run it by hand**: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/discover`

@@ -15,7 +15,7 @@ Users upload a resume, pick target job titles and preferences, then:
 ## Roadmap
 1. **Accounts, onboarding, job tracker** (done): Supabase auth, resume upload + parsing with Claude, preferences, applications board, status history.
 2. **Dashboard** (done, `/dashboard`, stats in `src/lib/stats.ts`): daily/monthly counts vs. goal, funnel by status, response rate, time between stages, best sources and titles.
-3. **Job discovery**: scheduled fetch every 15 min from sources that allow it (job APIs such as Adzuna/JSearch, public Greenhouse/Lever/Ashby boards). One shared fetch for all users, then score each new job against each profile. Never scrape LinkedIn or other social sites that forbid it.
+3. **Job discovery** (done: `src/lib/discovery.ts`, sources in `src/lib/sources/`, rule pre-filter `src/lib/matching.ts`, Claude scoring `src/lib/match-ai.ts`, feed at `/jobs`, cron route `/api/cron/discover`): scheduled fetch every 15 min from sources that allow it (job APIs such as Adzuna/JSearch, public Greenhouse/Lever/Ashby boards). One shared fetch for all users, then score each new job against each profile. Never scrape LinkedIn or other social sites that forbid it.
 4. **Auto-apply, daily email, suggestions**: per-user apply mode, daily cap and minimum match score; evening email report (Resend); suggestions from rules + Claude reading the user's stats, a trained model later.
 
 ## Stack and conventions
@@ -25,6 +25,7 @@ Users upload a resume, pick target job titles and preferences, then:
 - Schema changes are new files in `supabase/migrations/` (never edit an applied migration).
 - Mutations are Server Actions in an `actions.ts` next to the page; validate input with zod.
 - Claude API calls live in `src/lib/` and run server-side only (`import "server-only"`). Default model `claude-opus-5-5`; use structured outputs (`betaZodOutputFormat`) for anything parsed.
+- Server jobs (cron) use `createAdminClient()` from `src/lib/supabase/admin.ts` (service role). Never use it in user request handlers.
 - Shared UI classes (`.btn`, `.input`, `.label`, `.card`) are in `src/app/globals.css`.
 
 ## Commands
