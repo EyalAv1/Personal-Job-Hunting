@@ -114,6 +114,8 @@ export async function savePreferences(_: ActionState, formData: FormData): Promi
       auto_apply_daily_cap: num(formData.get("auto_apply_daily_cap")) ?? 10,
       min_match_score: num(formData.get("min_match_score")) ?? 70,
       timezone: safeTimeZone(text(formData.get("timezone"))),
+      daily_email: formData.get("daily_email") === "on",
+      email_hour: Math.min(23, Math.max(0, num(formData.get("email_hour")) ?? 20)),
       onboarded_at: new Date().toISOString(),
     })
     .eq("id", user.id);

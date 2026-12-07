@@ -9,7 +9,7 @@ export default async function DashboardPage() {
   if (!user) redirect("/login");
 
   const [{ data: profile }, { data: apps }, { data: events }] = await Promise.all([
-    supabase.from("profiles").select("onboarded_at, daily_goal, timezone, full_name").eq("id", user.id).single(),
+    supabase.from("profiles").select("onboarded_at, daily_goal, timezone, full_name, insights, insights_at").eq("id", user.id).single(),
     supabase.from("applications").select("*"),
     supabase.from("application_events").select("application_id, from_status, to_status, created_at"),
   ]);

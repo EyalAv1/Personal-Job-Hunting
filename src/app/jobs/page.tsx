@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
-import { JobActions } from "./job-actions";
+import { JobActions, PreparedApplication } from "./job-actions";
 import { WatchForm } from "./watch-form";
 
 type Row = {
@@ -11,6 +11,8 @@ type Row = {
   status: "new" | "saved" | "applied" | "dismissed";
   scored_by: string;
   created_at: string;
+  cover_letter: string | null;
+  pitch: string | null;
   jobs: {
     id: string; company: string; title: string; location: string | null; remote: boolean | null; url: string;
     apply_url: string | null; salary_min: number | null; salary_max: number | null; salary_currency: string | null;
@@ -20,6 +22,7 @@ type Row = {
 
 const TABS = [
   { id: "new", label: "New matches" },
+  { id: "ready", label: "Ready to apply" },
   { id: "saved", label: "Saved" },
   { id: "applied", label: "Applied" },
 ] as const;
@@ -51,12 +54,13 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
 
   let query = supabase
     .from("job_matches")
-    .select("score, reasons, concerns, status, scored_by, created_at, jobs(id, company, title, location, remote, url, apply_url, salary_min, salary_max, salary_currency, posted_at, source)")
-    .eq("status", tab)
+    .select("score, reasons, concerns, status, scored_by, created_at, cover_letter, pitch, jobs(id, company, title, location, remote, url, apply_url, salary_min, salary_max, salary_currency, posted_at, source)")
+    .eq("status", tab === "ready" ? "new" : tab)
     .order("score", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(100);
   if (tab === "new") query = query.gte("score", profile.min_match_score);
+  if (tab === "ready") query = query.not("prepared_at", "is", null);
   const [{ data }, { count: boardCount }] = await Promise.all([
     query,
     supabase.from("company_boards").select("id", { count: "exact", head: true }),
@@ -88,7 +92,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
 
         {rows.length === 0 ? (
           <div className="card text-center text-slate-600">
-            {tab === "new"
+            {tab === "ready"
+              ? "No prepared applications yet. Press \"Prepare application\" on a match, or choose \"Prepare applications for me\" on your profile."
+              : tab === "new"
               ? "No new matches yet. Jobs appear here after the next search run. Watching more companies on the right gives the search more to work with."
               : "Nothing here yet."}
           </div>
@@ -122,7 +128,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                     {r.concerns.map((x) => <li key={x} className="text-amber-800">! {x}</li>)}
                   </ul>
                 )}
-                <JobActions jobId={j.id} url={j.apply_url ?? j.url} status={r.status} />
+                {r.cover_letter && <PreparedApplication coverLetter={r.cover_letter} pitch={r.pitch} />}
+                <JobActions jobId={j.id} url={j.apply_url ?? j.url} status={r.status} prepared={Boolean(r.cover_letter)} />
               </article>
             );
           })

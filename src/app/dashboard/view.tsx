@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Application } from "@/lib/statuses";
 import { appliedCounts, computeStats, dailySeries, safeTimeZone, type GroupRow, type StatusEvent } from "@/lib/stats";
+import { ruleInsights, type Insight } from "@/lib/insights";
 import { DailyChart } from "./daily-chart";
+import { RefreshInsights } from "./refresh-insights";
 
 const SOURCE_LABELS: Record<string, string> = {
   manual: "Other / manual", linkedin: "LinkedIn", company_site: "Company website",
@@ -57,7 +59,7 @@ export function DashboardView({
 }: {
   applications: Application[];
   events: StatusEvent[];
-  profile: { daily_goal: number | null; timezone: string | null; full_name: string | null };
+  profile: { daily_goal: number | null; timezone: string | null; full_name: string | null; insights?: Insight[] | null; insights_at?: string | null };
   now?: Date;
 }) {
   const tz = safeTimeZone(profile.timezone);
@@ -67,6 +69,7 @@ export function DashboardView({
   const s = computeStats(applications, events, now);
   const daysThisMonth = Number(series.at(-1)!.day.slice(8, 10));
   const funnelMax = Math.max(s.funnel[0].count, 1);
+  const insights = profile.insights?.length ? profile.insights : ruleInsights(s, counts, goal);
 
   if (applications.length === 0) {
     return (
@@ -101,6 +104,32 @@ export function DashboardView({
         <Tile label="This month" value={counts.month} sub={`Goal pace so far: ${goal * daysThisMonth}`} />
         <Tile label="Active applications" value={s.active} sub={`${s.totalApplied} applied in total`} />
       </div>
+
+      <section className="card">
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="font-semibold">Suggestions for you</h2>
+            <p className="text-xs text-slate-500">
+              {profile.insights?.length && profile.insights_at
+                ? `Written by Claude from your numbers, ${new Date(profile.insights_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.`
+                : "Based on your numbers. Refresh for a personal plan from Claude."}
+            </p>
+          </div>
+          <RefreshInsights />
+        </div>
+        {insights.length === 0 ? (
+          <p className="text-sm text-slate-500">Nothing stands out yet. Keep tracking your applications and suggestions will appear here.</p>
+        ) : (
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {insights.slice(0, 4).map((i) => (
+              <li key={i.title} className="rounded-md border border-slate-200 p-3">
+                <p className="font-medium">{i.kind === "positive" ? "✓ " : ""}{i.title}</p>
+                <p className="mt-1 text-sm text-slate-600">{i.detail}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="card">
         <h2 className="mb-3 font-semibold">Applications per day, last 30 days</h2>
