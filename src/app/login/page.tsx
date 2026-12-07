@@ -14,7 +14,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-sm card">
-      <h1 className="mb-6 text-2xl font-semibold">
+      <h1 className="mb-6 font-display text-2xl font-bold">
         {mode === "in" ? t.login.signInTitle : t.login.signUpTitle}
       </h1>
       <form action={action} className="space-y-4">
@@ -32,14 +32,14 @@ export default function LoginPage() {
           <label className="label" htmlFor="password">{t.login.password}</label>
           <input className="input" id="password" name="password" type="password" dir="ltr" minLength={8} required />
         </div>
-        {state.error && <p className="text-sm text-red-600">{state.error}</p>}
-        {state.message && <p className="text-sm text-green-700">{state.message}</p>}
+        {state.error && <p className="text-sm text-rose-400">{state.error}</p>}
+        {state.message && <p className="text-sm text-emerald-400">{state.message}</p>}
         <button className="btn w-full" disabled={pending}>
           {pending ? t.login.pleaseWait : mode === "in" ? t.login.signIn : t.login.signUp}
         </button>
       </form>
       <button
-        className="mt-4 w-full text-sm text-blue-700 hover:underline"
+        className="mt-4 w-full text-sm text-cyan-300 hover:underline"
         onClick={() => setMode(mode === "in" ? "up" : "in")}
       >
         {mode === "in" ? t.login.toSignUp : t.login.toSignIn}

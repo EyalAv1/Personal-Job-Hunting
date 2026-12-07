@@ -32,10 +32,16 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
     {/* Time runs left to right in both languages. */}
     <div className="relative" dir="ltr">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={t.chart.aria}>
+        <defs>
+          <linearGradient id="barGlow" x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor="#22d3ee" />
+            <stop offset="100%" stopColor="#a78bfa" />
+          </linearGradient>
+        </defs>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} stroke="#e5e7eb" strokeWidth={1} />
-            <text x={PAD_L - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#666666">{t}</text>
+            <line x1={PAD_L} x2={W} y1={y(t)} y2={y(t)} stroke="rgb(255 255 255 / 0.08)" strokeWidth={1} />
+            <text x={PAD_L - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#94a3b8">{t}</text>
           </g>
         ))}
         {data.map((p, i) => {
@@ -48,15 +54,15 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
               {p.count > 0 && (
                 <path
                   d={`M${x},${y(0)} V${y(p.count) + Math.min(4, h)} q0,-4 4,-4 h${barW - 8} q4,0 4,4 V${y(0)} Z`}
-                  fill="#257de0"
+                  fill="url(#barGlow)"
                   opacity={hover === null || hover === i ? 1 : 0.55}
                 />
               )}
             </g>
           );
         })}
-        <line x1={PAD_L} x2={W} y1={y(goal)} y2={y(goal)} stroke="#191919" strokeDasharray="4 4" strokeWidth={1.5} />
-        <text x={W - 4} y={y(goal) - 6} textAnchor="end" fontSize={11} fill="#191919">{fill(t.chart.dailyGoal, { n: goal })}</text>
+        <line x1={PAD_L} x2={W} y1={y(goal)} y2={y(goal)} stroke="#a78bfa" strokeDasharray="4 4" strokeWidth={1.5} />
+        <text x={W - 4} y={y(goal) - 6} textAnchor="end" fontSize={11} fill="#c4b5fd">{fill(t.chart.dailyGoal, { n: goal })}</text>
         {data.map((p, i) =>
           i % 7 === data.length % 7 || i === data.length - 1 ? (
             <text
@@ -65,7 +71,7 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
               y={H - 6}
               textAnchor={i === data.length - 1 ? "end" : "middle"}
               fontSize={11}
-              fill="#666666"
+              fill="#94a3b8"
             >
               {i === data.length - 1 ? t.chart.today : fmt(p.day)}
             </text>
@@ -74,7 +80,7 @@ export function DailyChart({ data, goal }: { data: Point[]; goal: number }) {
       </svg>
       {hp && hover !== null && (
         <div
-          className="pointer-events-none absolute -translate-x-1/2 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs shadow"
+          className="pointer-events-none absolute -translate-x-1/2 rounded-md border border-white/15 bg-slate-900 px-2 py-1 text-xs shadow"
           style={{ left: `${((PAD_L + hover * slot + slot / 2) / W) * 100}%`, top: 0 }}
         >
           <div className="text-slate-500">{fmt(hp.day)}</div>

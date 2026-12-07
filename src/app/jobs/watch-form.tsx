@@ -17,8 +17,8 @@ export function WatchForm() {
         <label className="label" htmlFor="company_name">{t.jobs.companyName}</label>
         <input className="input" id="company_name" name="company_name" />
       </div>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
-      {state.message && <p className="text-sm text-green-700">{state.message}</p>}
+      {state.error && <p className="text-sm text-rose-400">{state.error}</p>}
+      {state.message && <p className="text-sm text-emerald-400">{state.message}</p>}
       <button className="btn-secondary w-full" disabled={pending}>{pending ? t.jobs.adding : t.jobs.watch}</button>
     </form>
   );

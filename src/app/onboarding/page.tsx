@@ -15,17 +15,17 @@ export default async function OnboardingPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
-        <h1 className="text-2xl font-semibold">
+        <h1 className="font-display text-2xl font-bold">
           {profile?.onboarded_at ? t.profile.titleExisting : t.profile.titleNew}
         </h1>
-        <p className="mt-1 text-slate-600">
+        <p className="mt-1 text-slate-400">
           {t.profile.intro}
         </p>
       </div>
 
       <section className="card">
         <h2 className="text-lg font-semibold">{t.profile.resumeTitle}</h2>
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-slate-400">
           {t.profile.resumeIntro}
         </p>
         <ResumeUpload hasResume={Boolean(profile?.resume_path)} headline={profile?.resume_parsed?.headline} />

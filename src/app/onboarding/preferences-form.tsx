@@ -195,7 +195,7 @@ export function PreferencesForm({ profile: p }: { profile: Profile }) {
         </Field>
       </fieldset>
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-rose-400">{state.error}</p>}
       <button className="btn" disabled={pending}>
         {pending ? t.common.saving : p.onboarded_at ? f.saveChanges : f.finish}
       </button>
