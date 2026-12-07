@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { parseBoardUrl } from "@/lib/sources/ats";
+import { fmt } from "@/lib/i18n";
+import { getDict } from "@/lib/i18n/server";
 import { APPLICANT_COLUMNS, prepareApplication, type ApplicantProfile } from "@/lib/prepare";
 
 export type WatchState = { error?: string; message?: string };
@@ -64,20 +66,19 @@ export async function watchCompany(_: WatchState, formData: FormData): Promise<W
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
 
+  const { t } = await getDict();
   const board = parseBoardUrl(String(formData.get("url") ?? ""));
-  if (!board) {
-    return { error: "Paste a careers link from Greenhouse, Lever or Ashby, e.g. https://jobs.lever.co/company" };
-  }
+  if (!board) return { error: t.jobs.errBoard };
   const name = String(formData.get("company_name") ?? "").trim() || board.slug;
 
   const { error } = await supabase
     .from("company_boards")
     .insert({ ...board, company_name: name, added_by: user.id });
-  if (error?.code === "23505") return { message: `${name} is already being watched.` };
+  if (error?.code === "23505") return { message: fmt(t.jobs.alreadyWatched, { name }) };
   if (error) return { error: error.message };
 
   revalidatePath("/jobs");
-  return { message: `Added ${name}. Its jobs will appear after the next search run (within 15 minutes).` };
+  return { message: fmt(t.jobs.added, { name }) };
 }
 
 /** Writes a tailored cover letter and pitch for one matched job, on demand. */
@@ -85,12 +86,13 @@ export async function prepareJob(jobId: string): Promise<{ error?: string }> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
   z.string().uuid().parse(jobId);
+  const { t } = await getDict();
 
   const [{ data: profile }, { data: job }] = await Promise.all([
     supabase.from("profiles").select(APPLICANT_COLUMNS).eq("id", user.id).single(),
     supabase.from("jobs").select("company, title, location, description").eq("id", jobId).single(),
   ]);
-  if (!profile || !job) return { error: "Job not found" };
+  if (!profile || !job) return { error: t.jobs.jobNotFound };
 
   try {
     const p = await prepareApplication(profile as unknown as ApplicantProfile, job);
@@ -101,7 +103,7 @@ export async function prepareJob(jobId: string): Promise<{ error?: string }> {
       .eq("job_id", jobId);
   } catch (e) {
     console.error("prepareJob failed", e);
-    return { error: "Couldn't write the cover letter right now. Please try again." };
+    return { error: t.jobs.prepareFailed };
   }
   revalidatePath("/jobs");
   return {};

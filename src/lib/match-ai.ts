@@ -32,6 +32,7 @@ export type CandidateProfile = {
   work_authorization: string | null;
   industries: string[];
   resume_parsed: { headline?: string; experience?: unknown[] } | null;
+  language?: string | null;
 };
 
 export type JobForAssessment = {
@@ -54,8 +55,9 @@ Write reasons and concerns as short phrases addressed to the candidate (e.g. "Yo
 /** Scores a batch of jobs for one candidate with Claude. */
 export async function assessJobs(profile: CandidateProfile, jobs: JobForAssessment[]): Promise<Assessment[]> {
   if (jobs.length === 0) return [];
+  const { language, ...rest } = profile;
   const candidate = {
-    ...profile,
+    ...rest,
     resume_parsed: profile.resume_parsed
       ? { headline: profile.resume_parsed.headline, experience: profile.resume_parsed.experience }
       : null,
@@ -80,7 +82,7 @@ export async function assessJobs(profile: CandidateProfile, jobs: JobForAssessme
   const response = await client.beta.messages.parse({
     model: "claude-opus-5-5",
     max_tokens: 16000,
-    system: SYSTEM,
+    system: language === "he" ? `${SYSTEM}\nWrite every reason and concern in Hebrew.` : SYSTEM,
     output_config: { effort: "low", format: betaZodOutputFormat(Assessment) },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",

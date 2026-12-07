@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { JobActions, PreparedApplication } from "./job-actions";
 import { WatchForm } from "./watch-form";
+import { fmt, type Dict } from "@/lib/i18n";
+import { getDict } from "@/lib/i18n/server";
 
 type Row = {
   score: number;
@@ -20,12 +22,7 @@ type Row = {
   };
 };
 
-const TABS = [
-  { id: "new", label: "New matches" },
-  { id: "ready", label: "Ready to apply" },
-  { id: "saved", label: "Saved" },
-  { id: "applied", label: "Applied" },
-] as const;
+const TABS = ["new", "ready", "saved", "applied"] as const;
 
 function scoreColor(s: number) {
   if (s >= 85) return "bg-green-100 text-green-800";
@@ -37,15 +34,17 @@ function money(n: number) {
   return n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 }
 
-function ago(iso: string | null) {
+function ago(iso: string | null, t: Dict) {
   if (!iso) return null;
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  return days <= 0 ? t.jobs.today : days === 1 ? t.jobs.yesterday : fmt(t.jobs.daysAgo, { n: days });
 }
 
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const { tab: tabParam } = await searchParams;
-  const tab = TABS.find((t) => t.id === tabParam)?.id ?? "new";
+  const tab = TABS.find((id) => id === tabParam) ?? "new";
+  const { t } = await getDict();
+  const tj = t.jobs;
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
 
@@ -71,21 +70,21 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
       <div className="space-y-4">
         <div>
-          <h1 className="text-2xl font-semibold">Jobs for you</h1>
+          <h1 className="text-2xl font-semibold">{tj.title}</h1>
           <p className="text-sm text-slate-600">
-            New jobs are checked every 15 minutes and scored against your profile. Showing matches of{" "}
-            {profile.min_match_score}+ (<Link href="/onboarding" className="text-blue-700 hover:underline">change</Link>).
+            {fmt(tj.intro, { n: profile.min_match_score })} (
+            <Link href="/onboarding" className="text-blue-700 hover:underline">{tj.change}</Link>).
           </p>
         </div>
 
         <nav className="flex gap-2 text-sm">
-          {TABS.map((t) => (
+          {TABS.map((id) => (
             <Link
-              key={t.id}
-              href={`/jobs?tab=${t.id}`}
-              className={`rounded-md px-3 py-1.5 ${t.id === tab ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`}
+              key={id}
+              href={`/jobs?tab=${id}`}
+              className={`rounded-md px-3 py-1.5 ${id === tab ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-100"}`}
             >
-              {t.label}
+              {tj.tabs[id]}
             </Link>
           ))}
         </nav>
@@ -93,10 +92,10 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
         {rows.length === 0 ? (
           <div className="card text-center text-slate-600">
             {tab === "ready"
-              ? "No prepared applications yet. Press \"Prepare application\" on a match, or choose \"Prepare applications for me\" on your profile."
+              ? tj.emptyReady
               : tab === "new"
-              ? "No new matches yet. Jobs appear here after the next search run. Watching more companies on the right gives the search more to work with."
-              : "Nothing here yet."}
+              ? tj.emptyNew
+              : tj.emptyOther}
           </div>
         ) : (
           rows.map((r) => {
@@ -105,27 +104,27 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
               <article key={j.id} className="card space-y-3 p-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold">{j.title}</h2>
+                    <h2 className="text-lg font-semibold" dir="auto">{j.title}</h2>
                     <p className="text-sm text-slate-600">
                       {j.company}
                       {j.location ? ` · ${j.location}` : ""}
-                      {j.remote ? " · Remote" : ""}
+                      {j.remote ? ` · ${tj.remote}` : ""}
                       {j.salary_min || j.salary_max
                         ? ` · ${[j.salary_min, j.salary_max].filter(Boolean).map((n) => money(n!)).join("–")} ${j.salary_currency ?? ""}`
                         : ""}
                     </p>
                     <p className="text-xs text-slate-500">
-                      Posted {ago(j.posted_at) ?? "recently"} · found {ago(r.created_at)}
+                      {fmt(tj.posted, { when: ago(j.posted_at, t) ?? tj.recently })} · {fmt(tj.found, { when: ago(r.created_at, t)! })}
                     </p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${scoreColor(r.score)}`} title={r.scored_by === "claude" ? "Scored by Claude" : "Quick score"}>
-                    {r.score}% match
+                  <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${scoreColor(r.score)}`} title={r.scored_by === "claude" ? tj.scoredByClaude : tj.quickScore}>
+                    {fmt(tj.match, { n: r.score })}
                   </span>
                 </div>
                 {(r.reasons.length > 0 || r.concerns.length > 0) && (
                   <ul className="space-y-1 text-sm">
-                    {r.reasons.map((x) => <li key={x} className="text-slate-700">✓ {x}</li>)}
-                    {r.concerns.map((x) => <li key={x} className="text-amber-800">! {x}</li>)}
+                    {r.reasons.map((x) => <li key={x} className="text-slate-700" dir="auto">✓ {x}</li>)}
+                    {r.concerns.map((x) => <li key={x} className="text-amber-800" dir="auto">! {x}</li>)}
                   </ul>
                 )}
                 {r.cover_letter && <PreparedApplication coverLetter={r.cover_letter} pitch={r.pitch} />}
@@ -138,10 +137,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
 
       <aside className="space-y-4">
         <div className="card p-5">
-          <h2 className="font-semibold">Watch a company</h2>
+          <h2 className="font-semibold">{tj.watchTitle}</h2>
           <p className="mb-3 text-sm text-slate-600">
-            Paste the careers page of a company that uses Greenhouse, Lever or Ashby. We&apos;ll check it for new jobs
-            every 15 minutes. {boardCount ? `${boardCount} companies watched so far.` : ""}
+            {tj.watchIntro} {boardCount ? fmt(tj.watchedSoFar, { n: boardCount }) : ""}
           </p>
           <WatchForm />
         </div>

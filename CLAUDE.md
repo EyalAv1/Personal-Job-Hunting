@@ -27,9 +27,18 @@ Users upload a resume, pick target job titles and preferences, then:
 - Claude API calls live in `src/lib/` and run server-side only (`import "server-only"`). Default model `claude-opus-5-5`; use structured outputs (`betaZodOutputFormat`) for anything parsed.
 - Server jobs (cron) use `createAdminClient()` from `src/lib/supabase/admin.ts` (service role). Never use it in user request handlers.
 - Shared UI classes (`.btn`, `.input`, `.label`, `.card`) are in `src/app/globals.css`.
+- The app is in English and Hebrew (`profiles.language`, `en` | `he`). Never hard-code UI text: add the key to `src/lib/i18n/en.ts` and `he.ts` (TypeScript fails if `he.ts` is missing a key). Server code uses `getDict()` from `src/lib/i18n/server.ts`; client components use `useT()` from `src/lib/i18n/client.tsx`; fill placeholders with `fmt()` (or `fmtRich()` to isolate mixed-direction names).
+- Hebrew is right-to-left: use logical Tailwind classes (`ms-`, `me-`, `ps-`, `pe-`, `text-start`, `text-end`, `rounded-e`), never `ml-`/`mr-`/`text-left`/`text-right`. Put `dir="ltr"` on URLs, emails and phone inputs, and `dir="auto"` on user or job text that may be in either language.
+- Claude output shown to the user (match reasons, suggestions) is written in the user's language; cover letters follow the job posting's language.
+
+## Branches and releases
+- `main` is production. `qa` is the test environment. Work happens on feature branches.
+- Feature pull requests target `qa`. After checking on the QA site, open a pull request from `qa` into `main` to release.
+- Hotfixes still go through `qa` unless the person asks otherwise.
+- QA and production share one Supabase database, so migrations must be additive (new tables/columns with defaults). Never drop or rename something production still reads until that code is released.
 
 ## Deployment
-- Netlify site `jobpilot-eyal` builds from `main`; Supabase project `jobpilot` (ref `xluaeqfwojfymygwnwib`, eu-central-1).
+- Netlify site `jobpilot-eyal` builds from `main` (https://jobpilot-eyal.netlify.app); branch deploy of `qa` at https://qa--jobpilot-eyal.netlify.app; Supabase project `jobpilot` (ref `xluaeqfwojfymygwnwib`, eu-central-1).
 - The 15-minute job runs in GitHub Actions via `scripts/cron.ts` (no function time limit there), not on Netlify.
 
 ## Commands
