@@ -1,0 +1,33 @@
+# JobPilot (Personal Job Hunting)
+
+@AGENTS.md
+
+## What we're building
+A multi-user web app that finds jobs matching each user's resume and tracks their job search.
+Users upload a resume, pick target job titles and preferences, then:
+- see a ranked feed of matching jobs found automatically (every ~15 minutes),
+- track every application by status (saved → applied → screening → interview → offer / rejected / ghosted),
+- add jobs they applied to outside the site,
+- see a dashboard: applications today / this month vs. their goal, funnel, response rates,
+- choose manual, review-first, or automatic applying (automatic sends a daily email report),
+- get suggestions on how to improve their search, learned from their own progress.
+
+## Roadmap
+1. **Accounts, onboarding, job tracker** (done): Supabase auth, resume upload + parsing with Claude, preferences, applications board, status history.
+2. **Dashboard**: daily/monthly counts vs. goal, funnel by status, response rate, time between stages, best sources and titles.
+3. **Job discovery**: scheduled fetch every 15 min from sources that allow it (job APIs such as Adzuna/JSearch, public Greenhouse/Lever/Ashby boards). One shared fetch for all users, then score each new job against each profile. Never scrape LinkedIn or other social sites that forbid it.
+4. **Auto-apply, daily email, suggestions**: per-user apply mode, daily cap and minimum match score; evening email report (Resend); suggestions from rules + Claude reading the user's stats, a trained model later.
+
+## Stack and conventions
+- Next.js 16 App Router in `src/app`, TypeScript, Tailwind v4. Next 16 renamed middleware to `src/proxy.ts`. Read `node_modules/next/dist/docs/` before using an API you are unsure of.
+- Supabase for auth, Postgres and storage. Server code uses `createClient()` / `getUser()` from `src/lib/supabase/server.ts`.
+- Every table has row level security; users see only their own rows. Any new table needs RLS policies in the same migration.
+- Schema changes are new files in `supabase/migrations/` (never edit an applied migration).
+- Mutations are Server Actions in an `actions.ts` next to the page; validate input with zod.
+- Claude API calls live in `src/lib/` and run server-side only (`import "server-only"`). Default model `claude-opus-5-5`; use structured outputs (`betaZodOutputFormat`) for anything parsed.
+- Shared UI classes (`.btn`, `.input`, `.label`, `.card`) are in `src/app/globals.css`.
+
+## Commands
+- `npm run dev` start locally (needs `.env.local`, see `.env.example`)
+- `npm run build` type-check and build
+- `npm run lint`
