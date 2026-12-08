@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { JobActions, PreparedApplication } from "./job-actions";
 import { WatchForm } from "./watch-form";
-import { fmt, type Dict } from "@/lib/i18n";
+import { LearnPlan } from "./learn-plan";
+import { fmt, shortDate, type Dict } from "@/lib/i18n";
+import { NEAR_MISS_RANGE, type StoredSkillPlan } from "@/lib/skill-gaps";
 import { getDict } from "@/lib/i18n/server";
 
 type Row = {
@@ -22,7 +24,7 @@ type Row = {
   };
 };
 
-const TABS = ["new", "ready", "saved", "applied"] as const;
+const TABS = ["new", "learn", "ready", "saved", "applied"] as const;
 
 function scoreColor(s: number) {
   if (s >= 85) return "bg-emerald-400/15 text-emerald-300";
@@ -44,30 +46,36 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const { tab: tabParam, all } = await searchParams;
   const showAll = all === "1";
   const tab = TABS.find((id) => id === tabParam) ?? "new";
-  const { t } = await getDict();
+  const { t, locale } = await getDict();
   const tj = t.jobs;
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase.from("profiles").select("onboarded_at, min_match_score").eq("id", user.id).single();
+  const { data: profile } = await supabase.from("profiles").select("onboarded_at, min_match_score, timezone, skill_gaps, skill_gaps_at").eq("id", user.id).single();
   if (!profile?.onboarded_at) redirect("/onboarding");
 
+  const min = profile.min_match_score;
   let query = supabase
     .from("job_matches")
     .select("score, reasons, concerns, status, scored_by, created_at, cover_letter, pitch, jobs(id, company, title, location, remote, url, apply_url, salary_min, salary_max, salary_currency, posted_at, source)")
-    .eq("status", tab === "ready" ? "new" : tab)
+    .eq("status", tab === "ready" || tab === "learn" ? "new" : tab)
     .order("score", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(100);
   if (tab === "new" && !showAll) query = query.gte("score", profile.min_match_score);
+  if (tab === "learn") query = query.eq("scored_by", "claude").gte("score", min - NEAR_MISS_RANGE).lt("score", min);
   if (tab === "ready") query = query.not("prepared_at", "is", null);
-  const [{ data }, { count: boardCount }, { count: hidden }] = await Promise.all([
+  const [{ data }, { count: boardCount }, { count: hidden }, { count: nearMiss }] = await Promise.all([
     query,
     supabase.from("company_boards").select("id", { count: "exact", head: true }),
     tab === "new" && !showAll
       ? supabase.from("job_matches").select("job_id", { count: "exact", head: true }).eq("status", "new").lt("score", profile.min_match_score)
       : Promise.resolve({ count: 0 }),
+    tab === "new"
+      ? supabase.from("job_matches").select("job_id", { count: "exact", head: true }).eq("status", "new").eq("scored_by", "claude").gte("score", min - NEAR_MISS_RANGE).lt("score", min)
+      : Promise.resolve({ count: 0 }),
   ]);
+  const plan = profile.skill_gaps as StoredSkillPlan | null;
   const rows = (data ?? []) as unknown as Row[];
 
   return (
@@ -81,7 +89,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
           </p>
         </div>
 
-        <nav className="flex gap-2 text-sm">
+        <nav className="flex flex-wrap gap-2 text-sm">
           {TABS.map((id) => (
             <Link
               key={id}
@@ -106,6 +114,21 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
               </>
             )}
           </p>
+        )}
+
+        {tab === "new" && (nearMiss ?? 0) > 0 && (
+          <p className="text-sm text-slate-400">
+            {fmt(tj.learnNearMissNote, { n: nearMiss ?? 0 })}{" "}
+            <Link href="/jobs?tab=learn" className="text-cyan-300 hover:underline">{tj.learnSeePlan}</Link>
+          </p>
+        )}
+
+        {tab === "learn" && (
+          <LearnPlan
+            plan={plan}
+            writtenAt={profile.skill_gaps_at ? shortDate(profile.skill_gaps_at, locale, profile.timezone) : null}
+            intro={rows.length ? fmt(tj.learnIntro, { n: rows.length, from: Math.min(...rows.map((r) => r.score)), to: Math.max(...rows.map((r) => r.score)), min }) : null}
+          />
         )}
 
         {rows.length === 0 ? (
