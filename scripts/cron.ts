@@ -7,13 +7,15 @@ import { createAdminClient } from "../src/lib/supabase/admin";
 import { runDiscovery } from "../src/lib/discovery";
 import { autoPrepare } from "../src/lib/auto-prepare";
 import { runDailyReports } from "../src/lib/daily-report";
+import { sendAlerts } from "../src/lib/alerts";
 
 async function main() {
   const db = createAdminClient();
   const discovery = await runDiscovery(db);
   const prepared = await autoPrepare(db).catch((e) => ({ error: String(e) }));
   const reports = await runDailyReports(db).catch((e) => ({ error: String(e) }));
-  console.log(JSON.stringify({ discovery, prepared, reports }, null, 2));
+  const alerts = await sendAlerts(db).catch((e) => ({ error: String(e) }));
+  console.log(JSON.stringify({ discovery, prepared, reports, alerts }, null, 2));
 }
 
 main().catch((e) => {

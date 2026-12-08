@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBoard, type Board } from "./sources/ats";
 import { adzunaSearch, jsearchSearch } from "./sources/search-apis";
+import { firecrawlJobSearch } from "./sources/firecrawl";
 import type { JobInput } from "./sources/types";
 import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
 import { assessJobs, type CandidateProfile } from "./match-ai";
@@ -12,6 +13,8 @@ const INTERVAL_MIN = {
   adzuna: Number(process.env.ADZUNA_INTERVAL_MIN ?? 60),
   // Once a day: the free plan allows 200 requests a month.
   jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 1440),
+  // Once a day: Firecrawl charges per job returned.
+  firecrawl: Number(process.env.FIRECRAWL_INTERVAL_MIN ?? 1440),
 };
 /** Jobs per Claude request, and max per user in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
@@ -112,6 +115,18 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
     // If every query failed (e.g. a bad key), don't wait a whole day to try again.
     if (errors.length < queries.size) await markRun(db, "jsearch", now, r);
     result.jsearch = r;
+  }
+  if (process.env.FIRECRAWL_API_KEY && (await due(db, "firecrawl", now))) {
+    // One query per target title, in the country of the user's locations (Israel unless set otherwise).
+    const country = process.env.FIRECRAWL_COUNTRY?.trim() || "Israel";
+    const jobs: JobInput[] = [];
+    const errors: string[] = [];
+    for (const t of titles) {
+      try { jobs.push(...(await firecrawlJobSearch(t, country))); } catch (e) { errors.push(String(e)); }
+    }
+    const r = { queries: titles.length, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    if (errors.length < titles.length) await markRun(db, "firecrawl", now, r);
+    result.firecrawl = r;
   }
   return result;
 }
