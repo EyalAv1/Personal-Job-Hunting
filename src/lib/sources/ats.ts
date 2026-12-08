@@ -180,7 +180,7 @@ async function smartrecruiters(b: Board): Promise<JobInput[]> {
       external_id: `${b.slug}:${p.id}`,
       company: b.company_name,
       title: p.name,
-      location: l.fullLocation || [l.city, l.region, countryName(l.country)].filter(Boolean).join(", ") || null,
+      location: (l.fullLocation ?? "").replace(/(,\s*)+,/g, ",").trim() || [l.city, l.region, countryName(l.country)].filter(Boolean).join(", ") || null,
       remote: l.remote ?? null,
       employment_type: p.typeOfEmployment?.label ?? null,
       url,
