@@ -7,6 +7,7 @@ import { getUser } from "@/lib/supabase/server";
 import { parseBoardUrl } from "@/lib/sources/ats";
 import { fmt } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n/server";
+import { PROFILE_COLUMNS, refreshSkillGaps } from "@/lib/skill-gaps";
 import { APPLICANT_COLUMNS, prepareApplication, type ApplicantProfile } from "@/lib/prepare";
 
 export type WatchState = { error?: string; message?: string };
@@ -104,6 +105,27 @@ export async function prepareJob(jobId: string): Promise<{ error?: string }> {
   } catch (e) {
     console.error("prepareJob failed", e);
     return { error: t.jobs.prepareFailed };
+  }
+  revalidatePath("/jobs");
+  return {};
+}
+
+/** Writes a new "What to learn" plan from the user's near-miss jobs (at most once every 10 minutes). */
+export async function refreshMySkillGaps(): Promise<{ error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) redirect("/login");
+  const { t } = await getDict();
+  const { data: profile } = await supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).single();
+  if (!profile) return { error: t.dashboard.noProfile };
+  if (profile.skill_gaps_at && Date.now() - new Date(profile.skill_gaps_at).getTime() < 10 * 60_000) {
+    return { error: t.dashboard.tooSoon };
+  }
+  try {
+    const plan = await refreshSkillGaps(supabase, profile);
+    if (!plan) return { error: t.jobs.learnTooFew };
+  } catch (e) {
+    console.error("refreshSkillGaps failed", e);
+    return { error: t.jobs.learnFailed };
   }
   revalidatePath("/jobs");
   return {};
