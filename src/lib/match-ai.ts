@@ -52,6 +52,8 @@ For each job, score 0-100 how good a match it is: would this candidate likely pa
 Be strict about hard requirements (years of experience, must-have skills, location, work authorization, language).
 Write reasons and concerns as short phrases addressed to the candidate (e.g. "Your 5 years of Python match their requirement"). Return one entry for every job id you were given.`;
 
+const MATCH_MODEL = "claude-haiku-5-5";
+
 /** Scores a batch of jobs for one candidate with Claude. */
 export async function assessJobs(profile: CandidateProfile, jobs: JobForAssessment[]): Promise<Assessment[]> {
   if (jobs.length === 0) return [];
@@ -79,13 +81,16 @@ export async function assessJobs(profile: CandidateProfile, jobs: JobForAssessme
     )
     .join("\n\n");
 
+  // Scoring runs on every new job for every user, so it uses the fast, low-cost model by default.
+  // Haiku has no server-side fallback, so only send the fallback options to other models.
+  const model = process.env.MATCH_MODEL?.trim() || MATCH_MODEL;
+  const fallback = model.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   const response = await client.beta.messages.parse({
-    model: "claude-opus-5-5",
+    model,
     max_tokens: 16000,
     system: language === "he" ? `${SYSTEM}\nWrite every reason and concern in Hebrew.` : SYSTEM,
     output_config: { effort: "low", format: betaZodOutputFormat(Assessment) },
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...fallback,
     messages: [
       {
         role: "user",

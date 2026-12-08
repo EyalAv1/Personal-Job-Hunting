@@ -39,7 +39,10 @@ Users upload a resume, pick target job titles and preferences, then:
 
 ## Deployment
 - Netlify site `jobpilot-eyal` builds from `main` (https://jobpilot-eyal.netlify.app); branch deploy of `qa` at https://qa--jobpilot-eyal.netlify.app; Supabase project `jobpilot` (ref `xluaeqfwojfymygwnwib`, eu-central-1).
-- The 15-minute job runs in GitHub Actions via `scripts/cron.ts` (no function time limit there), not on Netlify.
+- The 15-minute job runs in GitHub Actions via `scripts/cron.ts` (no function time limit there), not on Netlify. GitHub's own cron is unreliable on quiet repos, so the n8n workflow "JobPilot - start job search every 15 minutes" (eyalavni.app.n8n.cloud) dispatches it on `main`.
+- Job sources: public ATS boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workable; find more with `task=seed-boards`), JSearch (Google Jobs, daily), and Firecrawl's Alexandria `hirebase` job search (`src/lib/sources/firecrawl.ts`, daily, 2 credits per job; covers Comeet, Workday and other career sites). Don't scrape Drushim, AllJobs, LinkedIn or Facebook: their terms forbid it.
+- Job scoring uses Claude Haiku (`MATCH_MODEL` overrides); cover letters, resume parsing and suggestions stay on the default model.
+- Instant alerts: `src/lib/alerts.ts` posts new matches at or above the user's minimum to `ALERT_WEBHOOK_URL` (the n8n workflow "JobPilot - new match alerts to Telegram").
 
 ## Commands
 - `npm run dev` start locally (needs `.env.local`, see `.env.example`)
