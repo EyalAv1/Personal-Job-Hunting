@@ -119,6 +119,23 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
 const PROFILE_COLUMNS =
   "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed, language, updated_at";
 
+type JobRow = {
+  id: string; company: string; title: string; location: string | null; remote: boolean | null; employment_type: string | null;
+  description: string | null; salary_min: number | null; salary_max: number | null; salary_currency: string | null;
+};
+
+/** Reads every row of a query page by page (the API returns at most 1,000 rows per request). */
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {
+  const out: T[] = [];
+  for (let from = 0; from < 20_000; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 type UserProfile = MatchProfile & CandidateProfile & { updated_at: string };
 
 /**
@@ -126,22 +143,29 @@ type UserProfile = MatchProfile & CandidateProfile & { updated_at: string };
  * untouched ("new") match scored before the user last changed their resume or preferences.
  */
 async function matchUser(db: Admin, profile: UserProfile, since: string, now: Date) {
-  const { data: jobs } = await db
-    .from("jobs")
-    .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
-    .gte("first_seen_at", since)
-    .order("first_seen_at", { ascending: false })
-    .limit(2000);
-  if (!jobs?.length) return { evaluated: 0, ai: 0 };
+  const jobs = await allRows<JobRow>((from, to) =>
+    db
+      .from("jobs")
+      .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
+      .gte("first_seen_at", since)
+      .order("first_seen_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (!jobs.length) return { evaluated: 0, ai: 0 };
 
-  const { data: done } = await db
-    .from("job_matches")
-    .select("job_id, status, scored_at")
-    .eq("user_id", profile.id)
-    .gte("created_at", since);
+  const done = await allRows<{ job_id: string; status: string; scored_at: string | null }>((from, to) =>
+    db
+      .from("job_matches")
+      .select("job_id, status, scored_at")
+      .eq("user_id", profile.id)
+      .gte("created_at", since)
+      .order("job_id")
+      .range(from, to),
+  );
   const profileChanged = new Date(profile.updated_at).getTime();
   const doneIds = new Set(
-    (done ?? [])
+    done
       .filter((d) => d.status !== "new" || (d.scored_at ? new Date(d.scored_at).getTime() : 0) >= profileChanged)
       .map((d) => d.job_id),
   );
