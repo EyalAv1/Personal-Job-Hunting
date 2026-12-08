@@ -40,9 +40,11 @@ export async function sendAlerts(db: SupabaseClient) {
       url: r.jobs.url,
     }));
     const he = p.language === "he";
+    // Telegram reads the text as HTML, so escape what could break it (e.g. "Mead & Hunt").
+    const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const text = [
       he ? `🎯 ${matches.length} משרות חדשות שמתאימות לך` : `🎯 ${matches.length} new job${matches.length === 1 ? "" : "s"} that match you`,
-      ...matches.map((m) => `\n${m.score} · ${m.title}\n${m.company}${m.location ? ` · ${m.location}` : ""}${m.reason ? `\n${m.reason}` : ""}\n${m.url}`),
+      ...matches.map((m) => `\n<b>${m.score} · ${esc(m.title)}</b>\n${esc(m.company)}${m.location ? ` · ${esc(m.location)}` : ""}${m.reason ? `\n${esc(m.reason)}` : ""}\n${esc(m.url)}`),
       appUrl ? `\n${he ? "כל ההתאמות" : "All matches"}: ${appUrl}/jobs` : "",
     ].join("\n");
 
