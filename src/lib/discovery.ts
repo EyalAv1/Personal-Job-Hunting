@@ -206,10 +206,11 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
           rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
         }
       } catch (e) {
-        // Claude unavailable: fall back to the rule score so the feed still fills up.
+        // Claude unavailable: show the rule score so the feed still fills up, but leave
+        // scored_at empty so Claude scores these jobs on a later run.
         console.error("assessJobs failed", e);
         for (const c of batch) {
-          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
+          rows.push({ scored_at: null, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
         }
       }
     }),
