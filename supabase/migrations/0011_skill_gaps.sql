@@ -19,6 +19,5 @@ begin
 end $$;
 revoke execute on function public.touch_profile_updated_at() from public, anon, authenticated;
 
-drop trigger profiles_touch on public.profiles;
-create trigger profiles_touch before update on public.profiles
+create or replace trigger profiles_touch before update on public.profiles
   for each row execute function public.touch_profile_updated_at();
