@@ -13,8 +13,9 @@ const INTERVAL_MIN = {
   // Once a day: the free plan allows 200 requests a month.
   jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 1440),
 };
-/** Max jobs per user sent to Claude in one run; the rest wait for the next run. */
+/** Jobs per Claude request, and max per user in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
+const AI_PER_RUN = 100;
 /** Only consider jobs first seen in this window when matching. */
 const MATCH_WINDOW_DAYS = 14;
 
@@ -116,20 +117,58 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
 }
 
 const PROFILE_COLUMNS =
-  "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed, language";
+  "id, target_titles, skills, seniority, years_experience, locations, work_modes, employment_types, willing_to_relocate, salary_min, salary_currency, languages, work_authorization, industries, excluded_companies, preferred_companies, min_match_score, resume_parsed, language, updated_at";
 
-/** Scores recent jobs that a user hasn't been matched against yet. */
-async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, since: string) {
-  const { data: jobs } = await db
-    .from("jobs")
-    .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
-    .gte("first_seen_at", since)
-    .order("first_seen_at", { ascending: false })
-    .limit(2000);
-  if (!jobs?.length) return { evaluated: 0, ai: 0 };
+type JobRow = {
+  id: string; company: string; title: string; location: string | null; remote: boolean | null; employment_type: string | null;
+  description: string | null; salary_min: number | null; salary_max: number | null; salary_currency: string | null;
+};
 
-  const { data: done } = await db.from("job_matches").select("job_id").eq("user_id", profile.id).gte("created_at", since);
-  const doneIds = new Set((done ?? []).map((d) => d.job_id));
+/** Reads every row of a query page by page (the API returns at most 1,000 rows per request). */
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {
+  const out: T[] = [];
+  for (let from = 0; from < 20_000; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+type UserProfile = MatchProfile & CandidateProfile & { updated_at: string };
+
+/**
+ * Scores recent jobs that a user hasn't been matched against yet, and scores again any
+ * untouched ("new") match scored before the user last changed their resume or preferences.
+ */
+async function matchUser(db: Admin, profile: UserProfile, since: string, now: Date) {
+  const jobs = await allRows<JobRow>((from, to) =>
+    db
+      .from("jobs")
+      .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
+      .gte("first_seen_at", since)
+      .order("first_seen_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (!jobs.length) return { evaluated: 0, ai: 0 };
+
+  const done = await allRows<{ job_id: string; status: string; scored_at: string | null }>((from, to) =>
+    db
+      .from("job_matches")
+      .select("job_id, status, scored_at")
+      .eq("user_id", profile.id)
+      .gte("created_at", since)
+      .order("job_id")
+      .range(from, to),
+  );
+  const profileChanged = new Date(profile.updated_at).getTime();
+  const doneIds = new Set(
+    done
+      .filter((d) => d.status !== "new" || (d.scored_at ? new Date(d.scored_at).getTime() : 0) >= profileChanged)
+      .map((d) => d.job_id),
+  );
   const fresh = jobs.filter((j) => !doneIds.has(j.id));
 
   const scored = fresh.map((j) => ({ job: j, rule: ruleScore(profile, j) }));
@@ -137,9 +176,11 @@ async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, si
   const candidates = scored
     .filter((s) => !s.rule.excluded && s.rule.score >= PREFILTER_THRESHOLD)
     .sort((a, b) => b.rule.score - a.rule.score)
-    .slice(0, AI_BATCH);
+    .slice(0, AI_PER_RUN);
 
+  const scored_at = now.toISOString();
   const rows: Record<string, unknown>[] = rejected.map((s) => ({
+    scored_at,
     user_id: profile.id,
     job_id: s.job.id,
     score: s.rule.score,
@@ -149,32 +190,35 @@ async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, si
   }));
 
   let ai = 0;
-  if (candidates.length) {
-    try {
-      const salary = (j: (typeof jobs)[number]) =>
-        j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
-      const assessed = await assessJobs(
-        profile,
-        candidates.map((c) => ({ ...c.job, salary: salary(c.job) })),
-      );
-      const byId = new Map(assessed.map((a) => [a.job_id, a]));
-      for (const c of candidates) {
-        const a = byId.get(c.job.id);
-        if (!a) continue; // not returned: try again next run
-        ai++;
-        rows.push({ user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+  const salary = (j: (typeof jobs)[number]) =>
+    j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
+  const batches: (typeof candidates)[] = [];
+  for (let i = 0; i < candidates.length; i += AI_BATCH) batches.push(candidates.slice(i, i + AI_BATCH));
+  await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const assessed = await assessJobs(profile, batch.map((c) => ({ ...c.job, salary: salary(c.job) })));
+        const byId = new Map(assessed.map((a) => [a.job_id, a]));
+        for (const c of batch) {
+          const a = byId.get(c.job.id);
+          if (!a) continue; // not returned: try again next run
+          ai++;
+          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+        }
+      } catch (e) {
+        // Claude unavailable: show the rule score so the feed still fills up, but leave
+        // scored_at empty so Claude scores these jobs on a later run.
+        console.error("assessJobs failed", e);
+        for (const c of batch) {
+          rows.push({ scored_at: null, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
+        }
       }
-    } catch (e) {
-      // Claude unavailable: fall back to the rule score so the feed still fills up.
-      console.error("assessJobs failed", e);
-      for (const c of candidates) {
-        rows.push({ user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
-      }
-    }
-  }
+    }),
+  );
 
   for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await db.from("job_matches").upsert(rows.slice(i, i + 500), { onConflict: "user_id,job_id", ignoreDuplicates: true });
+    // Updating a rescored match keeps its status, prepared application and first-found time.
+    const { error } = await db.from("job_matches").upsert(rows.slice(i, i + 500), { onConflict: "user_id,job_id" });
     if (error) throw new Error(`saving matches: ${error.message}`);
   }
   return { evaluated: rows.length, ai };
@@ -183,7 +227,7 @@ async function matchUser(db: Admin, profile: MatchProfile & CandidateProfile, si
 /** One scheduled run: fetch from every source that is due, then match new jobs to every user. */
 export async function runDiscovery(db: Admin, now = new Date()) {
   const { data: profiles } = await db.from("profiles").select(PROFILE_COLUMNS).not("onboarded_at", "is", null);
-  const users = (profiles ?? []) as (MatchProfile & CandidateProfile)[];
+  const users = (profiles ?? []) as UserProfile[];
 
   const result: Record<string, unknown> = { at: now.toISOString(), users: users.length };
   if (await due(db, "boards", now)) {
@@ -196,7 +240,7 @@ export async function runDiscovery(db: Admin, now = new Date()) {
   const matches: Record<string, unknown> = {};
   for (const u of users) {
     try {
-      matches[u.id] = await matchUser(db, u, since);
+      matches[u.id] = await matchUser(db, u, since, now);
     } catch (e) {
       matches[u.id] = { error: e instanceof Error ? e.message : String(e) };
     }

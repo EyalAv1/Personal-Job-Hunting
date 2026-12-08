@@ -41,7 +41,8 @@ function ago(iso: string | null, t: Dict) {
 }
 
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
-  const { tab: tabParam } = await searchParams;
+  const { tab: tabParam, all } = await searchParams;
+  const showAll = all === "1";
   const tab = TABS.find((id) => id === tabParam) ?? "new";
   const { t } = await getDict();
   const tj = t.jobs;
@@ -58,11 +59,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     .order("score", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(100);
-  if (tab === "new") query = query.gte("score", profile.min_match_score);
+  if (tab === "new" && !showAll) query = query.gte("score", profile.min_match_score);
   if (tab === "ready") query = query.not("prepared_at", "is", null);
-  const [{ data }, { count: boardCount }] = await Promise.all([
+  const [{ data }, { count: boardCount }, { count: hidden }] = await Promise.all([
     query,
     supabase.from("company_boards").select("id", { count: "exact", head: true }),
+    tab === "new" && !showAll
+      ? supabase.from("job_matches").select("job_id", { count: "exact", head: true }).eq("status", "new").lt("score", profile.min_match_score)
+      : Promise.resolve({ count: 0 }),
   ]);
   const rows = (data ?? []) as unknown as Row[];
 
@@ -88,6 +92,21 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
             </Link>
           ))}
         </nav>
+
+        {tab === "new" && (showAll || (hidden ?? 0) > 0) && (
+          <p className="text-sm text-slate-400">
+            {showAll ? (
+              <Link href="/jobs?tab=new" className="text-cyan-300 hover:underline">
+                {fmt(tj.showMatchesOnly, { min: profile.min_match_score })}
+              </Link>
+            ) : (
+              <>
+                {fmt(tj.hiddenBelow, { n: hidden ?? 0, min: profile.min_match_score })}{" "}
+                <Link href="/jobs?tab=new&all=1" className="text-cyan-300 hover:underline">{tj.showAll}</Link>
+              </>
+            )}
+          </p>
+        )}
 
         {rows.length === 0 ? (
           <div className="card text-center text-slate-400">
