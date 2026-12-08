@@ -1,6 +1,6 @@
 import { getJson, htmlToText, type JobInput } from "./types";
 
-export type Provider = "greenhouse" | "lever" | "ashby";
+export type Provider = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable";
 export type Board = { provider: Provider; slug: string; company_name: string };
 
 /** Recognises a careers page link and returns the ATS board it belongs to. */
@@ -19,6 +19,13 @@ export function parseBoardUrl(input: string): { provider: Provider; slug: string
   }
   if (/(^|\.)lever\.co$/.test(host) && first) return { provider: "lever", slug: first };
   if (/(^|\.)ashbyhq\.com$/.test(host) && first) return { provider: "ashby", slug: first };
+  if (/(^|\.)smartrecruiters\.com$/.test(host) && first) return { provider: "smartrecruiters", slug: first };
+  if (/(^|\.)workable\.com$/.test(host)) {
+    // apply.workable.com/<slug>/ or <slug>.workable.com
+    const sub = host.split(".")[0];
+    const slug = host.startsWith("apply.") || host === "workable.com" ? first : sub;
+    return slug ? { provider: "workable", slug } : null;
+  }
   return null;
 }
 
@@ -135,6 +142,106 @@ async function ashby(b: Board): Promise<JobInput[]> {
     });
 }
 
+type SRPosting = {
+  id: string;
+  name: string;
+  releasedDate?: string;
+  location?: { city?: string; region?: string; country?: string; remote?: boolean; fullLocation?: string };
+  typeOfEmployment?: { label?: string };
+};
+type SRDetail = { jobAd?: { sections?: Record<string, { text?: string } | undefined> } };
+
+/** Countries whose postings get a full description (one extra request each); others are title-only. */
+const SR_DETAIL_COUNTRIES = new Set(["il"]);
+
+async function smartrecruiters(b: Board): Promise<JobInput[]> {
+  const base = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(b.slug)}/postings`;
+  const postings: SRPosting[] = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const page = await getJson<{ content: SRPosting[]; totalFound: number }>(`${base}?limit=100&offset=${offset}`);
+    postings.push(...page.content);
+    if (postings.length >= page.totalFound || page.content.length < 100) break;
+  }
+  const out: JobInput[] = [];
+  for (const p of postings) {
+    const l = p.location ?? {};
+    let description: string | null = null;
+    if (l.country && SR_DETAIL_COUNTRIES.has(l.country.toLowerCase())) {
+      try {
+        const d = await getJson<SRDetail>(`${base}/${encodeURIComponent(p.id)}`);
+        description = htmlToText(Object.values(d.jobAd?.sections ?? {}).map((x) => x?.text ?? "").join("\n\n"));
+      } catch {
+        // Keep the posting without a description.
+      }
+    }
+    const url = `https://jobs.smartrecruiters.com/${encodeURIComponent(b.slug)}/${encodeURIComponent(p.id)}`;
+    out.push({
+      source: "smartrecruiters",
+      external_id: `${b.slug}:${p.id}`,
+      company: b.company_name,
+      title: p.name,
+      location: (l.fullLocation ?? "").replace(/(,\s*)+,/g, ",").trim() || [l.city, l.region, countryName(l.country)].filter(Boolean).join(", ") || null,
+      remote: l.remote ?? null,
+      employment_type: p.typeOfEmployment?.label ?? null,
+      url,
+      apply_url: url,
+      description,
+      salary_min: null,
+      salary_max: null,
+      salary_currency: null,
+      posted_at: p.releasedDate ?? null,
+    });
+  }
+  return out;
+}
+
+type WorkableJob = {
+  title: string;
+  shortcode: string;
+  employment_type?: string;
+  telecommuting?: boolean;
+  url?: string;
+  application_url?: string;
+  published_on?: string;
+  created_at?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  locations?: { city?: string; region?: string; country?: string }[];
+  description?: string;
+};
+
+async function workable(b: Board): Promise<JobInput[]> {
+  const data = await getJson<{ jobs: WorkableJob[] }>(
+    `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(b.slug)}?details=true`,
+  );
+  return data.jobs.map((j) => {
+    const loc = j.locations?.[0] ?? { city: j.city, region: j.state, country: j.country };
+    const url = j.url ?? `https://apply.workable.com/${b.slug}/j/${j.shortcode}/`;
+    return {
+      source: "workable",
+      external_id: `${b.slug}:${j.shortcode}`,
+      company: b.company_name,
+      title: j.title,
+      location: [loc.city, loc.region, loc.country].filter(Boolean).join(", ") || null,
+      remote: j.telecommuting ?? null,
+      employment_type: j.employment_type ?? null,
+      url,
+      apply_url: j.application_url ?? url,
+      description: htmlToText(j.description),
+      salary_min: null,
+      salary_max: null,
+      salary_currency: null,
+      posted_at: j.published_on ?? j.created_at ?? null,
+    };
+  });
+}
+
+const COUNTRY: Record<string, string> = { il: "Israel", us: "United States", gb: "United Kingdom" };
+function countryName(code: string | undefined) {
+  return code ? (COUNTRY[code.toLowerCase()] ?? code.toUpperCase()) : undefined;
+}
+
 export function fetchBoard(b: Board): Promise<JobInput[]> {
-  return { greenhouse, lever, ashby }[b.provider](b);
+  return { greenhouse, lever, ashby, smartrecruiters, workable }[b.provider](b);
 }

@@ -81,6 +81,12 @@ function seniorityOf(title: string): number | null {
 }
 const PROFILE_LEVEL: Record<string, number> = { intern: 0, junior: 1, mid: 2, senior: 3, lead: 4, manager: 5, director: 6, executive: 7 };
 
+/** City names for countries, so a job in "Herzliya" counts for a user who wrote "Israel". */
+const COUNTRY_PLACES: Record<string, RegExp> = {
+  israel: /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokneam|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|center district|central district|ישראל|תל אביב|הרצליה|חיפה|ירושלים|פתח תקווה|רעננה|נתניה|רחובות|כפר סבא|חולון/i,
+};
+const inCountry = (country: string, loc: string) => COUNTRY_PLACES[country]?.test(loc) ?? false;
+
 export type RuleResult = { score: number; reasons: string[]; concerns: string[]; excluded: boolean };
 
 export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
@@ -129,7 +135,7 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   // Location and work mode
   const loc = (job.location ?? "").toLowerCase();
   const wantsRemote = p.work_modes.includes("remote");
-  const localJob = p.locations.some((l) => norm(l) && loc.includes(norm(l)));
+  const localJob = p.locations.some((l) => norm(l) && (loc.includes(norm(l)) || inCountry(norm(l), loc)));
   const locationOk =
     p.locations.length === 0 ||
     localJob ||
