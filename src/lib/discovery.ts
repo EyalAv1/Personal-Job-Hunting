@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBoard, type Board } from "./sources/ats";
 import { adzunaSearch, jsearchSearch } from "./sources/search-apis";
-import { firecrawlJobSearch } from "./sources/firecrawl";
+import { firecrawlCategorySearch, firecrawlJobSearch, hirebaseTitles } from "./sources/firecrawl";
 import type { JobInput } from "./sources/types";
 import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
 import { assessJobs, type CandidateProfile } from "./match-ai";
@@ -102,7 +102,8 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
     const queries = new Map<string, [string, string | null]>();
     for (const p of profiles) {
       const location = p.locations[0]?.trim() || process.env.JSEARCH_LOCATION || null;
-      for (const t of p.target_titles.map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+      // Spell out short forms ("FDE" -> "forward deployed engineer"); a search engine finds few postings for them.
+      for (const t of p.target_titles.map((x) => hirebaseTitles(x)[0]?.toLowerCase()).filter(Boolean)) {
         queries.set(`${t}|${location ?? ""}`, [t, location]);
       }
     }
@@ -124,8 +125,15 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
     for (const t of titles) {
       try { jobs.push(...(await firecrawlJobSearch(t, country))); } catch (e) { errors.push(String(e)); }
     }
-    const r = { queries: titles.length, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
-    if (errors.length < titles.length) await markRun(db, "firecrawl", now, r);
+    // Plus one broad search per seniority: every new posting in the category at that level, whatever its title.
+    const levels = [...new Set(profiles.map((p) => p.seniority ?? null))];
+    const max = Number(process.env.FIRECRAWL_CATEGORY_MAX ?? 100);
+    if (max > 0) for (const level of levels) {
+      try { jobs.push(...(await firecrawlCategorySearch(country, level, max))); } catch (e) { errors.push(String(e)); }
+    }
+    const queries = titles.length + (max > 0 ? levels.length : 0);
+    const r = { queries, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    if (errors.length < queries) await markRun(db, "firecrawl", now, r);
     result.firecrawl = r;
   }
   return result;
