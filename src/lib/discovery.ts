@@ -19,6 +19,12 @@ const INTERVAL_MIN = {
 /** Jobs per Claude request, and max per user in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
 const AI_PER_RUN = 100;
+/**
+ * When Claude's scoring instructions last changed in a way that makes old scores wrong.
+ * Untouched ("new") matches scored before this are scored again, like after a profile change.
+ * 2026-12-13: education, projects and certifications are now sent to the scorer.
+ */
+const SCORING_CHANGED_AT = Date.parse("2026-12-13T12:00:00Z");
 /** Only consider jobs first seen in this window when matching. */
 const MATCH_WINDOW_DAYS = 14;
 
@@ -178,7 +184,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
       .order("job_id")
       .range(from, to),
   );
-  const profileChanged = new Date(profile.updated_at).getTime();
+  const profileChanged = Math.max(new Date(profile.updated_at).getTime(), SCORING_CHANGED_AT);
   const doneIds = new Set(
     done
       .filter((d) => d.status !== "new" || (d.scored_at ? new Date(d.scored_at).getTime() : 0) >= profileChanged)
