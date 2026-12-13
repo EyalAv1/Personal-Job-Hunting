@@ -31,7 +31,13 @@ export type CandidateProfile = {
   languages: string[];
   work_authorization: string | null;
   industries: string[];
-  resume_parsed: { headline?: string; experience?: unknown[] } | null;
+  resume_parsed: {
+    headline?: string;
+    experience?: unknown[];
+    education?: unknown[];
+    certifications?: unknown[];
+    projects?: unknown[];
+  } | null;
   language?: string | null;
 };
 
@@ -49,7 +55,11 @@ export type JobForAssessment = {
 const SYSTEM = `You are a recruiter screening job postings for one candidate.
 For each job, score 0-100 how good a match it is: would this candidate likely pass the resume screen, and does the job fit what they said they want?
 90+ excellent fit, 70-89 good fit worth applying, 50-69 a stretch, below 50 poor fit.
-Be strict about hard requirements (years of experience, must-have skills, location, work authorization, language).
+Be strict about hard requirements (years of experience, must-have skills, degree, location, work authorization, language).
+Judge requirements only against what the candidate data actually says. Before writing any concern, check every field: education, certifications, projects, experience, skills and languages.
+- Education: a degree in the candidate's education list counts in full. "B.Sc. in Computer Science" (or BSc, B.A., B.Eng, a bachelor level) satisfies "B.Sc. in Computer Science or Engineering", "bachelor's degree in a relevant field" and similar. A master's degree also satisfies a bachelor's requirement. Never say a degree is missing or unclear when one that meets the requirement is listed.
+- If the education list is empty, say the resume doesn't list the required degree; don't guess.
+- Never raise a concern that contradicts the candidate data.
 Write reasons and concerns as short phrases addressed to the candidate (e.g. "Your 5 years of Python match their requirement"). Return one entry for every job id you were given.`;
 
 const MATCH_MODEL = "claude-haiku-5-5";
@@ -61,7 +71,13 @@ export async function assessJobs(profile: CandidateProfile, jobs: JobForAssessme
   const candidate = {
     ...rest,
     resume_parsed: profile.resume_parsed
-      ? { headline: profile.resume_parsed.headline, experience: profile.resume_parsed.experience }
+      ? {
+          headline: profile.resume_parsed.headline,
+          experience: profile.resume_parsed.experience,
+          education: profile.resume_parsed.education ?? [],
+          certifications: profile.resume_parsed.certifications ?? [],
+          projects: profile.resume_parsed.projects ?? [],
+        }
       : null,
   };
   const jobText = jobs
