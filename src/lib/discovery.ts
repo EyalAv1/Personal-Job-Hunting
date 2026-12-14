@@ -6,6 +6,7 @@ import { firecrawlCategorySearch, firecrawlJobSearch, hirebaseTitles } from "./s
 import type { JobInput } from "./sources/types";
 import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
 import { assessJobs, type CandidateProfile } from "./match-ai";
+import { SEMANTIC_FLOOR, SEMANTIC_RESCUE, embedNewJobs, jobSimilarities, semanticScore, syncResumeChunks } from "./rag";
 
 /** Minimum minutes between runs of each source, so paid/limited APIs stay inside their quotas. */
 const INTERVAL_MIN = {
@@ -196,7 +197,7 @@ type UserProfile = MatchProfile & CandidateProfile & { updated_at: string };
  * Scores recent jobs that a user hasn't been matched against yet, and scores again any
  * untouched ("new") match scored before the user last changed their resume or preferences.
  */
-async function matchUser(db: Admin, profile: UserProfile, since: string, now: Date) {
+async function matchUser(db: Admin, profile: UserProfile, since: string, now: Date, useRag: boolean) {
   const jobs = await allRows<JobRow>((from, to) =>
     db
       .from("jobs")
@@ -225,11 +226,36 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
   );
   const fresh = jobs.filter((j) => !doneIds.has(j.id));
 
-  const scored = fresh.map((j) => ({ job: j, rule: ruleScore(profile, j) }));
-  const rejected = scored.filter((s) => s.rule.excluded || s.rule.score < PREFILTER_THRESHOLD);
+  // RAG: how close each job is to the resume by meaning. Empty when embeddings aren't available,
+  // and then matching works on the rule score alone, as before.
+  let sims = new Map<string, number>();
+  if (useRag && fresh.length) {
+    try {
+      sims = await jobSimilarities(db, profile.id, fresh.map((j) => j.id));
+    } catch (e) {
+      console.error("jobSimilarities failed", e);
+    }
+  }
+
+  const scored = fresh.map((j) => {
+    const rule = ruleScore(profile, j);
+    const sim = sims.get(j.id);
+    const semantic = sim === undefined ? null : semanticScore(sim);
+    // Claude gets a job when its words match (rule score) or its meaning does (semantic score), but not
+    // when the meaning is far off and the word match is only borderline.
+    const toClaude =
+      !rule.excluded &&
+      (semantic === null
+        ? rule.score >= PREFILTER_THRESHOLD
+        : (rule.score >= PREFILTER_THRESHOLD && (semantic >= SEMANTIC_FLOOR || rule.score >= 60)) || semantic >= SEMANTIC_RESCUE);
+    // Order for the per-run Claude budget: the best of both signals first.
+    const priority = semantic === null ? rule.score : (rule.score + semantic) / 2;
+    return { job: j, rule, sim: sim ?? null, toClaude, priority };
+  });
+  const rejected = scored.filter((s) => !s.toClaude);
   const candidates = scored
-    .filter((s) => !s.rule.excluded && s.rule.score >= PREFILTER_THRESHOLD)
-    .sort((a, b) => b.rule.score - a.rule.score)
+    .filter((s) => s.toClaude)
+    .sort((a, b) => b.priority - a.priority)
     .slice(0, AI_PER_RUN);
 
   const scored_at = now.toISOString();
@@ -241,6 +267,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
     reasons: s.rule.reasons,
     concerns: s.rule.concerns,
     scored_by: "rules",
+    similarity: s.sim,
   }));
 
   let ai = 0;
@@ -257,14 +284,14 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
           const a = byId.get(c.job.id);
           if (!a) continue; // not returned: try again next run
           ai++;
-          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude" });
+          rows.push({ scored_at, user_id: profile.id, job_id: c.job.id, score: a.score, reasons: a.reasons, concerns: a.concerns, scored_by: "claude", similarity: c.sim });
         }
       } catch (e) {
         // Claude unavailable: show the rule score so the feed still fills up, but leave
         // scored_at empty so Claude scores these jobs on a later run.
         console.error("assessJobs failed", e);
         for (const c of batch) {
-          rows.push({ scored_at: null, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules" });
+          rows.push({ scored_at: null, user_id: profile.id, job_id: c.job.id, score: c.rule.score, reasons: c.rule.reasons, concerns: c.rule.concerns, scored_by: "rules", similarity: c.sim });
         }
       }
     }),
@@ -275,7 +302,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
     const { error } = await db.from("job_matches").upsert(rows.slice(i, i + 500), { onConflict: "user_id,job_id" });
     if (error) throw new Error(`saving matches: ${error.message}`);
   }
-  return { evaluated: rows.length, ai };
+  return { evaluated: rows.length, ai, rescuedByMeaning: candidates.filter((c) => c.rule.score < PREFILTER_THRESHOLD).length };
 }
 
 /** One scheduled run: fetch from every source that is due, then match new jobs to every user. */
@@ -291,10 +318,24 @@ export async function runDiscovery(db: Admin, now = new Date()) {
   Object.assign(result, await fetchSearchApis(db, users, now));
 
   const since = new Date(now.getTime() - MATCH_WINDOW_DAYS * 86_400_000).toISOString();
+
+  // RAG: embed new jobs and any changed resumes. If the embedding service fails, matching still runs on rules.
+  let useRag = process.env.RAG_DISABLED !== "1";
+  if (useRag) {
+    try {
+      const rag: Record<string, unknown> = await embedNewJobs(db, since);
+      for (const u of users) rag[u.id] = await syncResumeChunks(db, u);
+      result.rag = rag;
+    } catch (e) {
+      useRag = false;
+      result.rag = { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
   const matches: Record<string, unknown> = {};
   for (const u of users) {
     try {
-      matches[u.id] = await matchUser(db, u, since, now);
+      matches[u.id] = await matchUser(db, u, since, now, useRag);
     } catch (e) {
       matches[u.id] = { error: e instanceof Error ? e.message : String(e) };
     }

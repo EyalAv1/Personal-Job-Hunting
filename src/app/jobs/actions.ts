@@ -9,6 +9,7 @@ import { fmt } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n/server";
 import { PROFILE_COLUMNS, refreshSkillGaps } from "@/lib/skill-gaps";
 import { APPLICANT_COLUMNS, prepareApplication, type ApplicantProfile } from "@/lib/prepare";
+import { relevantResumeChunks } from "@/lib/rag";
 
 export type WatchState = { error?: string; message?: string };
 
@@ -89,14 +90,16 @@ export async function prepareJob(jobId: string): Promise<{ error?: string }> {
   z.string().uuid().parse(jobId);
   const { t } = await getDict();
 
-  const [{ data: profile }, { data: job }] = await Promise.all([
+  const [{ data: profile }, { data: job }, relevant] = await Promise.all([
     supabase.from("profiles").select(APPLICANT_COLUMNS).eq("id", user.id).single(),
     supabase.from("jobs").select("company, title, location, description").eq("id", jobId).single(),
+    // Runs as the user, so row level security returns only their own resume sections.
+    relevantResumeChunks(supabase, user.id, jobId),
   ]);
   if (!profile || !job) return { error: t.jobs.jobNotFound };
 
   try {
-    const p = await prepareApplication(profile as unknown as ApplicantProfile, job);
+    const p = await prepareApplication(profile as unknown as ApplicantProfile, job, relevant);
     await supabase
       .from("job_matches")
       .update({ cover_letter: p.cover_letter, pitch: p.pitch, prepared_at: new Date().toISOString() })

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "search (default) or seed-boards (find Israeli company career boards)"
+        description: "search (default), seed-boards (find Israeli company career boards) or embed (back-fill RAG embeddings)"
         default: search
 
 concurrency:
@@ -26,7 +26,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx --conditions=react-server scripts/${{ inputs.task == 'seed-boards' && 'seed-boards' || 'cron' }}.ts
+      - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed') && inputs.task || 'cron' }}.ts
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xluaeqfwojfymygwnwib.supabase.co
           APP_URL: https://jobpilot-eyal.netlify.app
