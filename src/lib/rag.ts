@@ -10,8 +10,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * letters are written from the resume sections closest to each posting.
  */
 
-const EMBED_BATCH = 16;
-const EMBED_PARALLEL = 4;
+// Small batches: each Edge Function call has a CPU-time limit (16 long texts per call ran out).
+const EMBED_BATCH = 4;
+const EMBED_PARALLEL = 6;
 /** Jobs embedded per run; the rest wait for the next run (the first run back-fills the last two weeks). */
 const JOBS_PER_RUN = Number(process.env.EMBED_JOBS_PER_RUN ?? 800);
 
@@ -56,7 +57,7 @@ const clean = (s: string | null | undefined) =>
   (s ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&amp;|&lt;|&gt;|&quot;|&#39;/g, " ").replace(/\s+/g, " ").trim();
 
 export function jobText(j: { title: string; company: string; location: string | null; description: string | null }) {
-  return `${j.title} at ${j.company}. ${j.location ?? ""}\n${clean(j.description).slice(0, 2500)}`;
+  return `${j.title} at ${j.company}. ${j.location ?? ""}\n${clean(j.description).slice(0, 1800)}`;
 }
 
 /** Embeds recently found jobs that don't have an embedding yet. */
