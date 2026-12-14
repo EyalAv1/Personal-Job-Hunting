@@ -52,11 +52,18 @@ const clean = (p: Prepared): Prepared => ({ cover_letter: scrubAiTells(p.cover_l
  * The text is written to avoid the signs of AI writing, scrubbed of typographic tells (dashes, curly
  * quotes, invisible characters), and revised once if stock AI phrases are still present.
  */
-export async function prepareApplication(profile: ApplicantProfile, job: JobToApply): Promise<Prepared> {
+export async function prepareApplication(profile: ApplicantProfile, job: JobToApply, relevant: string[] = []): Promise<Prepared> {
+  // RAG: the resume sections closest in meaning to this posting, found by vector search (see rag.ts).
+  const focus = relevant.length
+    ? `<most_relevant_experience>\nThese parts of the resume are the closest match to this posting, best first. ` +
+      `Build the letter and pitch around them, citing their concrete details; use the rest of the resume only for support.\n\n` +
+      `${relevant.map((c, i) => `[${i + 1}]\n${c}`).join("\n\n")}\n</most_relevant_experience>\n\n`
+    : "";
   const request: Anthropic.Beta.Messages.BetaMessageParam = {
     role: "user",
     content:
       `<applicant>\n${JSON.stringify(profile, null, 1)}\n</applicant>\n\n` +
+      focus +
       `<job>\nTitle: ${job.title}\nCompany: ${job.company}\nLocation: ${job.location ?? "not stated"}\n\n${(job.description ?? "").slice(0, 6000)}\n</job>`,
   };
   const first = clean(await generate([request]));

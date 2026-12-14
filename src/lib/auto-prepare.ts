@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { APPLICANT_COLUMNS, prepareApplication, type ApplicantProfile } from "./prepare";
+import { relevantResumeChunks } from "./rag";
 
 /** Per run, so one run never spends too long writing letters. The daily cap still applies. */
 const PER_RUN = 5;
@@ -42,7 +43,8 @@ export async function autoPrepare(db: SupabaseClient, now = new Date()) {
 
       let prepared = 0;
       for (const m of (matches ?? []) as unknown as { job_id: string; jobs: Parameters<typeof prepareApplication>[1] }[]) {
-        const p = await prepareApplication(u as unknown as ApplicantProfile, m.jobs);
+        const relevant = await relevantResumeChunks(db, u.id, m.job_id);
+        const p = await prepareApplication(u as unknown as ApplicantProfile, m.jobs, relevant);
         await db
           .from("job_matches")
           .update({ cover_letter: p.cover_letter, pitch: p.pitch, prepared_at: new Date().toISOString() })
