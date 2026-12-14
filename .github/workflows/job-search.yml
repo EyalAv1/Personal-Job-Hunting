@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "search (default), seed-boards (find Israeli company career boards) or embed (back-fill RAG embeddings)"
+        description: "search (default), seed-boards (find Israeli company career boards) embed (back-fill RAG embeddings) or resume-test (compare a new resume on recent jobs)"
         default: search
 
 concurrency:
@@ -38,7 +38,7 @@ jobs:
         with:
           path: .hf-cache
           key: hf-multilingual-e5-small-q8
-      - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed') && inputs.task || 'cron' }}.ts
+      - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed' || inputs.task == 'resume-test') && inputs.task || 'cron' }}.ts
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xluaeqfwojfymygwnwib.supabase.co
           HF_CACHE_DIR: .hf-cache
