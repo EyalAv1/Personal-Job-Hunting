@@ -1,6 +1,6 @@
 import { getJson, htmlToText, type JobInput } from "./types";
 
-export type Provider = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable";
+export type Provider = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "comeet";
 export type Board = { provider: Provider; slug: string; company_name: string };
 
 /** Recognises a careers page link and returns the ATS board it belongs to. */
@@ -25,6 +25,11 @@ export function parseBoardUrl(input: string): { provider: Provider; slug: string
     const sub = host.split(".")[0];
     const slug = host.startsWith("apply.") || host === "workable.com" ? first : sub;
     return slug ? { provider: "workable", slug } : null;
+  }
+  if (/(^|\.)comeet\.(com|co)$/.test(host)) {
+    // www.comeet.com/jobs/<company>/<uid>[/<position>/<uid>]; the board slug keeps both parts.
+    const parts = url.pathname.split("/").filter(Boolean);
+    return parts[0] === "jobs" && parts[1] && parts[2] ? { provider: "comeet", slug: `${parts[1]}/${parts[2]}` } : null;
   }
   return null;
 }
@@ -237,11 +242,66 @@ async function workable(b: Board): Promise<JobInput[]> {
   });
 }
 
+type ComeetPosition = {
+  uid: string;
+  name: string;
+  location?: { name?: string; city?: string; state?: string; country?: string; is_remote?: boolean } | null;
+  employment_type?: string | null;
+  workplace_type?: string | null;
+  url_comeet_hosted_page?: string;
+  url_active_page?: string | null;
+  time_updated?: string | null;
+  company_name?: string;
+  is_internal?: boolean;
+  custom_fields?: { details?: { name: string; value: string | null }[] };
+};
+
+/**
+ * Comeet (now Spark Hire Recruit), used by many Israeli startups. Its hosted careers page
+ * (www.comeet.com/jobs/<company>/<uid>, open to crawlers in its robots.txt) carries every
+ * published position, with the full description, as JSON in COMPANY_POSITIONS_DATA.
+ */
+async function comeet(b: Board): Promise<JobInput[]> {
+  const res = await fetch(`https://www.comeet.com/jobs/${b.slug}`, {
+    headers: { "User-Agent": "JobPilot job discovery", Accept: "text/html" },
+    signal: AbortSignal.timeout(20_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for comeet.com`);
+  const html = await res.text();
+  const m = html.match(/COMPANY_POSITIONS_DATA\s*=\s*(\[[\s\S]*?\]);\s*\n/);
+  if (!m) throw new Error("no positions on the Comeet page");
+  const positions = JSON.parse(m[1]) as ComeetPosition[];
+  return positions
+    .filter((p) => !p.is_internal)
+    .map((p) => {
+      const l = p.location ?? {};
+      const url = p.url_comeet_hosted_page ?? `https://www.comeet.com/jobs/${b.slug}`;
+      const details = (p.custom_fields?.details ?? []).map((d) => `${d.name}\n${htmlToText(d.value) ?? ""}`).join("\n\n");
+      return {
+        source: "comeet",
+        external_id: `${b.slug}:${p.uid}`,
+        company: p.company_name || b.company_name,
+        title: p.name,
+        location: [l.city || l.name, countryName(l.country)].filter(Boolean).join(", ") || null,
+        remote: l.is_remote ?? (p.workplace_type ? p.workplace_type === "Remote" : null),
+        employment_type: p.employment_type ?? null,
+        url,
+        apply_url: url,
+        description: details ? details.slice(0, 8000) : null,
+        salary_min: null,
+        salary_max: null,
+        salary_currency: null,
+        posted_at: p.time_updated ?? null,
+      };
+    });
+}
+
 const COUNTRY: Record<string, string> = { il: "Israel", us: "United States", gb: "United Kingdom" };
 function countryName(code: string | undefined) {
   return code ? (COUNTRY[code.toLowerCase()] ?? code.toUpperCase()) : undefined;
 }
 
 export function fetchBoard(b: Board): Promise<JobInput[]> {
-  return { greenhouse, lever, ashby, smartrecruiters, workable }[b.provider](b);
+  return { greenhouse, lever, ashby, smartrecruiters, workable, comeet }[b.provider](b);
 }

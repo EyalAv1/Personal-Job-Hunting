@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchBoard, type Board } from "./sources/ats";
+import { fetchBoard, parseBoardUrl, type Board } from "./sources/ats";
 import { adzunaSearch, jsearchSearch } from "./sources/search-apis";
 import { firecrawlCategorySearch, firecrawlJobSearch, hirebaseTitles } from "./sources/firecrawl";
 import type { JobInput } from "./sources/types";
@@ -87,6 +87,31 @@ async function fetchBoards(db: Admin, now: Date) {
   return { boards: list.length, found, created, errors };
 }
 
+/**
+ * Search results often link to a company's own careers board (Comeet, Greenhouse, Lever...). Add those
+ * boards, so every later run reads all of that company's openings, not only the one the search found.
+ */
+async function addBoardsFromLinks(db: Admin, jobs: JobInput[]) {
+  const boards = new Map<string, { provider: string; slug: string; company_name: string }>();
+  for (const j of jobs) {
+    for (const link of [j.url, j.apply_url]) {
+      const b = link ? parseBoardUrl(link) : null;
+      if (b) boards.set(`${b.provider}:${b.slug.toLowerCase()}`, { ...b, company_name: j.company });
+    }
+  }
+  if (!boards.size) return 0;
+  const { data: existing } = await db.from("company_boards").select("provider, slug");
+  const have = new Set((existing ?? []).map((b) => `${b.provider}:${b.slug.toLowerCase()}`));
+  const add = [...boards.entries()].filter(([k]) => !have.has(k)).map(([, b]) => b);
+  if (!add.length) return 0;
+  const { error } = await db.from("company_boards").upsert(add, { onConflict: "provider,slug", ignoreDuplicates: true });
+  if (error) {
+    console.error("adding boards from links", error.message);
+    return 0;
+  }
+  return add.length;
+}
+
 async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
   const titles = [...new Set(profiles.flatMap((p) => p.target_titles.map((t) => t.trim().toLowerCase())).filter(Boolean))];
   const result: Record<string, unknown> = {};
@@ -118,7 +143,7 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
     for (const [t, location] of queries.values()) {
       try { jobs.push(...(await jsearchSearch(t, location))); } catch (e) { errors.push(String(e)); }
     }
-    const r = { queries: queries.size, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    const r = { queries: queries.size, found: jobs.length, created: await saveJobs(db, jobs, now), newBoards: await addBoardsFromLinks(db, jobs), errors };
     // If every query failed (e.g. a bad key), don't wait a whole day to try again.
     if (errors.length < queries.size) await markRun(db, "jsearch", now, r);
     result.jsearch = r;
@@ -138,7 +163,7 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
       try { jobs.push(...(await firecrawlCategorySearch(country, level, max))); } catch (e) { errors.push(String(e)); }
     }
     const queries = titles.length + (max > 0 ? levels.length : 0);
-    const r = { queries, found: jobs.length, created: await saveJobs(db, jobs, now), errors };
+    const r = { queries, found: jobs.length, created: await saveJobs(db, jobs, now), newBoards: await addBoardsFromLinks(db, jobs), errors };
     if (errors.length < queries) await markRun(db, "firecrawl", now, r);
     result.firecrawl = r;
   }
