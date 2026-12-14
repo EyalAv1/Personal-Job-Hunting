@@ -169,18 +169,20 @@ export async function jobSimilarities(db: SupabaseClient, userId: string, jobIds
 }
 
 /**
- * e5 similarities fall in a narrow band. These map that band to 0..100 so it can be mixed with the
- * rule score. Measured on JobPilot's own jobs and resume (see the RAG pull request); override by env.
+ * Similarities from this model sit in a narrow band. Measured on 1,000 recent jobs against Eyal's resume
+ * (2026-12-14): jobs Claude scored 70+ were at 0.87-0.91, jobs the rules rejected at 0.81-0.89, and no job
+ * under 0.85 scored above 40 with Claude. Override with env vars when the model or data changes.
  */
-const SIM_LOW = Number(process.env.RAG_SIM_LOW ?? 0.74);
-const SIM_HIGH = Number(process.env.RAG_SIM_HIGH ?? 0.86);
+const SIM_LOW = Number(process.env.RAG_SIM_LOW ?? 0.85);
+const SIM_HIGH = Number(process.env.RAG_SIM_HIGH ?? 0.91);
+/** Similarity mapped to 0..100 so it can be mixed with the rule score. */
 export const semanticScore = (sim: number) =>
   Math.round(Math.max(0, Math.min(1, (sim - SIM_LOW) / (SIM_HIGH - SIM_LOW))) * 100);
 
-/** A job this close in meaning goes to Claude even if its title words differ from the target titles. */
-export const SEMANTIC_RESCUE = Number(process.env.RAG_SEMANTIC_RESCUE ?? 60);
-/** A job this far in meaning is not sent to Claude unless its rule score is strong. */
-export const SEMANTIC_FLOOR = Number(process.env.RAG_SEMANTIC_FLOOR ?? 15);
+/** A job at least this close goes to Claude even when its title words differ from the target titles. */
+export const RESCUE_SIM = Number(process.env.RAG_RESCUE_SIM ?? 0.9);
+/** A job below this is not sent to Claude unless its rule score is strong. */
+export const FLOOR_SIM = SIM_LOW;
 
 /** The resume sections closest in meaning to one job, best first. Works with a user's or the server client. */
 export async function relevantResumeChunks(db: SupabaseClient, userId: string, jobId: string, count = 6) {

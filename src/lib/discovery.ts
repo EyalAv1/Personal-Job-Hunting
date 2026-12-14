@@ -6,7 +6,7 @@ import { firecrawlCategorySearch, firecrawlJobSearch, hirebaseTitles } from "./s
 import type { JobInput } from "./sources/types";
 import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
 import { assessJobs, type CandidateProfile } from "./match-ai";
-import { SEMANTIC_FLOOR, SEMANTIC_RESCUE, embedNewJobs, jobSimilarities, semanticScore, syncResumeChunks } from "./rag";
+import { FLOOR_SIM, RESCUE_SIM, embedNewJobs, jobSimilarities, semanticScore, syncResumeChunks } from "./rag";
 
 /** Minimum minutes between runs of each source, so paid/limited APIs stay inside their quotas. */
 const INTERVAL_MIN = {
@@ -245,9 +245,10 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
     // when the meaning is far off and the word match is only borderline.
     const toClaude =
       !rule.excluded &&
-      (semantic === null
+      (sim === undefined
         ? rule.score >= PREFILTER_THRESHOLD
-        : (rule.score >= PREFILTER_THRESHOLD && (semantic >= SEMANTIC_FLOOR || rule.score >= 60)) || semantic >= SEMANTIC_RESCUE);
+        : (rule.score >= PREFILTER_THRESHOLD && (sim >= FLOOR_SIM || rule.score >= 60)) ||
+          (sim >= RESCUE_SIM && rule.score >= 20));
     // Order for the per-run Claude budget: the best of both signals first.
     const priority = semantic === null ? rule.score : (rule.score + semantic) / 2;
     return { job: j, rule, sim: sim ?? null, toClaude, priority };
