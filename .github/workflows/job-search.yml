@@ -26,9 +26,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # RAG embeddings run here with Transformers.js. Not in package.json, so the web app doesn't install it.
+      - run: npm install --no-save @huggingface/transformers@4.3.2
+      - uses: actions/cache@v4
+        with:
+          path: .hf-cache
+          key: hf-multilingual-e5-small-q8
       - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed') && inputs.task || 'cron' }}.ts
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xluaeqfwojfymygwnwib.supabase.co
+          HF_CACHE_DIR: .hf-cache
           APP_URL: https://jobpilot-eyal.netlify.app
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

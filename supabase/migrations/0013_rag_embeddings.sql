@@ -1,6 +1,6 @@
 -- RAG: vector embeddings of jobs and of each user's resume, so the job search can find jobs by meaning
 -- (not only by matching words) and applications can be written from the most relevant parts of the resume.
--- Embeddings come from the `embed` Edge Function (gte-small, 384 dimensions, normalized to length 1,
+-- Embeddings are made by the job search (multilingual-e5-small, 384 dimensions, normalized to length 1,
 -- so the inner product equals cosine similarity). Additive only: QA and production share this database.
 
 create extension if not exists vector with schema extensions;

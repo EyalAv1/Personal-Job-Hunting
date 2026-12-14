@@ -5,47 +5,43 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Retrieval-augmented generation (RAG) helpers.
  *
  * Jobs and each user's resume sections are turned into embeddings (lists of 384 numbers that place texts
- * with similar meaning close together) by the `embed` Edge Function, and stored in Postgres with pgvector.
- * The job search uses them to rank and pre-filter jobs by meaning before Claude scores them, and cover
- * letters are written from the resume sections closest to each posting.
+ * with similar meaning close together) and stored in Postgres with pgvector. The job search uses them to
+ * rank and pre-filter jobs by meaning before Claude scores them, and cover letters are written from the
+ * resume sections closest to each posting.
+ *
+ * Embeddings are made by multilingual-e5-small (English and Hebrew), run locally with Transformers.js in
+ * the GitHub Actions job: no API key and no cost. The web app never makes embeddings; it only reads them.
  */
 
-// Small batches: each Edge Function call has a CPU-time limit (16 long texts per call ran out).
-const EMBED_BATCH = 4;
-const EMBED_PARALLEL = 6;
+const EMBED_MODEL = process.env.EMBED_MODEL ?? "Xenova/multilingual-e5-small";
+const EMBED_BATCH = 16;
 /** Jobs embedded per run; the rest wait for the next run (the first run back-fills the last two weeks). */
-const JOBS_PER_RUN = Number(process.env.EMBED_JOBS_PER_RUN ?? 800);
+const JOBS_PER_RUN = Number(process.env.EMBED_JOBS_PER_RUN ?? 1500);
 
-/** Calls the `embed` Edge Function. Server jobs only: it needs the Supabase secret key. */
+type Extractor = (texts: string[], options: { pooling: "mean"; normalize: boolean }) => Promise<{ tolist(): number[][] }>;
+let extractor: Promise<Extractor> | null = null;
+
+function loadExtractor(): Promise<Extractor> {
+  extractor ??= (async () => {
+    // Installed only in the GitHub Actions job (see .github/workflows/job-search.yml), so the web app's
+    // build stays small. A variable module name keeps bundlers from trying to include it.
+    const name = "@huggingface/transformers";
+    const t = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ name);
+    if (process.env.HF_CACHE_DIR) t.env.cacheDir = process.env.HF_CACHE_DIR;
+    return (await t.pipeline("feature-extraction", EMBED_MODEL, { dtype: "q8" })) as Extractor;
+  })();
+  extractor.catch(() => (extractor = null));
+  return extractor;
+}
+
+/** Embeds texts (server jobs only). Long texts are cut at the model's 512-token limit. */
 export async function embedTexts(texts: string[]): Promise<number[][]> {
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!key) throw new Error("SUPABASE_SECRET_KEY is not set");
-  const out: number[][] = new Array(texts.length);
-  const batches: number[] = [];
-  for (let i = 0; i < texts.length; i += EMBED_BATCH) batches.push(i);
-  for (let b = 0; b < batches.length; b += EMBED_PARALLEL) {
-    await Promise.all(
-      batches.slice(b, b + EMBED_PARALLEL).map(async (start) => {
-        const chunk = texts.slice(start, start + EMBED_BATCH);
-        let lastError = "";
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/embed`, {
-            method: "POST",
-            // Secret keys go in `apikey` only; in Authorization they are parsed as a JWT and refused.
-            headers: { apikey: key, "Content-Type": "application/json" },
-            body: JSON.stringify({ texts: chunk }),
-          });
-          if (res.ok) {
-            const { embeddings } = (await res.json()) as { embeddings: number[][] };
-            embeddings.forEach((e, i) => (out[start + i] = e));
-            return;
-          }
-          lastError = `${res.status} ${(await res.text()).slice(0, 200)}`;
-          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-        }
-        throw new Error(`embed: ${lastError}`);
-      }),
-    );
+  const extract = await loadExtractor();
+  const out: number[][] = [];
+  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+    // e5 models expect a "query: " prefix; using it on both sides suits job-to-resume comparison.
+    const batch = texts.slice(i, i + EMBED_BATCH).map((t) => `query: ${t}`);
+    out.push(...(await extract(batch, { pooling: "mean", normalize: true })).tolist());
   }
   return out;
 }
@@ -173,7 +169,7 @@ export async function jobSimilarities(db: SupabaseClient, userId: string, jobIds
 }
 
 /**
- * gte-small similarities fall in a narrow band. These map that band to 0..100 so it can be mixed with the
+ * e5 similarities fall in a narrow band. These map that band to 0..100 so it can be mixed with the
  * rule score. Measured on JobPilot's own jobs and resume (see the RAG pull request); override by env.
  */
 const SIM_LOW = Number(process.env.RAG_SIM_LOW ?? 0.74);

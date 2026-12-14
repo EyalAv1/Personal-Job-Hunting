@@ -43,3 +43,6 @@ next-env.d.ts
 
 # Netlify
 .netlify
+
+# Embedding model cache (GitHub Actions)
+/.hf-cache
