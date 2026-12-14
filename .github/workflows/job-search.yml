@@ -20,15 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       # RAG embeddings run here with Transformers.js. Not in package.json, so the web app doesn't install it.
+      # ONNXRUNTIME_NODE_INSTALL=skip: the CPU runtime ships inside the npm package; without it, the install
+      # script also downloads GPU files from Microsoft's servers, and a timeout there failed the whole run.
+      # continue-on-error: if this install still fails, the job search runs without RAG (rules + Claude).
       - run: npm install --no-save @huggingface/transformers@4.3.2
-      - uses: actions/cache@v4
+        continue-on-error: true
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - uses: actions/cache@v6
         with:
           path: .hf-cache
           key: hf-multilingual-e5-small-q8
