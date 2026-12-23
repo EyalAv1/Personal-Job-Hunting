@@ -3,7 +3,8 @@ import { htmlToText, type JobInput } from "./types";
 /**
  * Job search through Firecrawl's Alexandria catalogue (provider "hirebase"): live postings read from
  * companies' own career sites, including Comeet, Workday and other boards we don't read directly.
- * Costs 2 Firecrawl credits per job returned, so keep `limit` small and run it once a day.
+ * Costs 2 Firecrawl credits per job returned by a search, and 4 per job matched from a resume, so keep
+ * limits small and run it once a day. Hobby plan budget: 5,000 credits a month, about 160 a day.
  */
 type HirebaseJob = {
   _id: string;
@@ -41,21 +42,44 @@ function findJobs(body: unknown, depth = 0): HirebaseJob[] {
 
 type HirebaseOptions = Record<string, unknown>;
 
-async function hirebaseSearch(options: HirebaseOptions): Promise<{ jobs: HirebaseJob[]; totalPages: number }> {
+/** Runs one Alexandria capability through Firecrawl and returns its result (data and error). */
+async function alexandria(provider: string, capability: string, options: Record<string, unknown>) {
   const key = process.env.FIRECRAWL_API_KEY?.trim();
-  if (!key) return { jobs: [], totalPages: 0 };
+  if (!key) return null;
   const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ alexandria: { provider: "hirebase", capability: "jobs/search", options } }),
-    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({ alexandria: { provider, capability, options } }),
+    signal: AbortSignal.timeout(90_000),
   });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} from Firecrawl: ${(await res.text()).slice(0, 200)}`);
-  const body = (await res.json()) as { data?: { alexandria?: { error?: unknown; data?: { total_pages?: number } }[] } };
+  const body = (await res.json()) as { data?: { alexandria?: { error?: unknown; data?: Record<string, unknown> }[] } };
   const call = body.data?.alexandria?.[0];
-  if (call?.error) throw new Error(`Firecrawl hirebase: ${JSON.stringify(call.error).slice(0, 200)}`);
-  return { jobs: findJobs(call ?? body), totalPages: Number(call?.data?.total_pages ?? 1) };
+  if (call?.error) throw new Error(`Firecrawl ${provider} ${capability}: ${JSON.stringify(call.error).slice(0, 200)}`);
+  return call ?? body;
 }
+
+async function hirebaseSearch(options: HirebaseOptions): Promise<{ jobs: HirebaseJob[]; totalPages: number }> {
+  const call = await alexandria("hirebase", "jobs/search", options);
+  if (!call) return { jobs: [], totalPages: 0 };
+  const data = (call as { data?: { total_pages?: number } }).data;
+  return { jobs: findJobs(call), totalPages: Number(data?.total_pages ?? 1) };
+}
+
+/** Finds the first value stored under `key` that passes `ok`, wherever the response nests it. */
+function findKey<T>(body: unknown, key: string, ok: (v: unknown) => v is T, depth = 0): T | null {
+  if (depth > 6 || !body || typeof body !== "object") return null;
+  if (!Array.isArray(body) && key in body && ok((body as Record<string, unknown>)[key])) {
+    return (body as Record<string, unknown>)[key] as T;
+  }
+  for (const v of Array.isArray(body) ? body : Object.values(body)) {
+    const found = findKey(v, key, ok, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+const isVector = (v: unknown): v is number[] => Array.isArray(v) && v.length > 100 && typeof v[0] === "number";
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string");
 
 function toJobInput(j: HirebaseJob, country: string): JobInput {
   const loc = j.locations?.[0];
@@ -141,4 +165,37 @@ export async function firecrawlCategorySearch(country: string, seniority: string
     if (jobs.length < limit || page >= totalPages) break;
   }
   return out.slice(0, max);
+}
+
+/**
+ * Jobs that fit a resume by meaning, from every career site Hirebase reads (Comeet, Workday, Greenhouse,
+ * company sites...), in one country, posted in the last few days. Hirebase turns the resume into an
+ * embedding (5 credits; nothing is stored there), then returns the closest live postings (4 credits each).
+ * The embedding says little about seniority, so the search is limited to the levels Hirebase reads from
+ * the resume itself, or to the user's own level when it reads none.
+ */
+export async function firecrawlResumeSearch(
+  resumeText: string,
+  country: string,
+  seniority: string | null,
+  limit = Number(process.env.FIRECRAWL_RESUME_LIMIT ?? 30),
+): Promise<JobInput[]> {
+  if (!resumeText.trim() || limit <= 0) return [];
+  const embedded = await alexandria("hirebase", "resumes/embed", { resume_text: resumeText.slice(0, 20_000) });
+  if (!embedded) return [];
+  const embedding = findKey(embedded, "embedding", isVector);
+  if (!embedding) throw new Error("Firecrawl hirebase resumes/embed: no embedding in the response");
+  const levels = findKey(embedded, "experience_levels", isStrings) ?? (seniority ? LEVELS[seniority] : null);
+  const call = await alexandria("hirebase", "jobs/neural-search", {
+    embedding,
+    lexical: {
+      geo_locations: [{ country }],
+      days_ago: Number(process.env.FIRECRAWL_RESUME_DAYS ?? 3),
+      hide_recruiting_agencies: "true",
+      ...(levels?.length ? { experience_levels: levels } : {}),
+    },
+    ...(process.env.FIRECRAWL_RESUME_MIN_SIM ? { score_threshold: Number(process.env.FIRECRAWL_RESUME_MIN_SIM) } : {}),
+    limit: Math.min(100, limit),
+  });
+  return findJobs(call).filter(usable).map((j) => toJobInput(j, country));
 }

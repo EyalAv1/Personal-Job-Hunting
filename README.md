@@ -34,7 +34,7 @@ Find jobs that fit your resume and track every application. See `CLAUDE.md` for 
 
 `/api/cron/discover` fetches new jobs, scores them for every user, prepares applications for users who asked for it, and sends daily emails that are due. It needs `SUPABASE_SECRET_KEY` and `CRON_SECRET`.
 
-- **Sources**: watched company boards on Greenhouse, Lever and Ashby (free, no keys), plus optional Adzuna and JSearch keyword search for each target title. Each source has its own minimum interval so free API quotas last (boards 15 min, Adzuna 60 min, JSearch 12 h; change with `*_INTERVAL_MIN`).
+- **Sources**: watched company boards on Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Comeet (free, no keys); JSearch (Google Jobs) once a day; Firecrawl once a day, matching live postings to each resume by meaning (about 125 credits a day; needs a paid Firecrawl plan); Hacker News "Who is hiring?" once a day (free); and job-alert emails from LinkedIn, Indeed, Glassdoor, AllJobs, Drushim and JobMaster, read from Gmail by the n8n workflow "JobPilot - job alert emails" (task `ingest-alerts`). Each source has its own minimum interval so quotas last (change with `*_INTERVAL_MIN`).
 - **Scoring**: a quick rule score (title, skills, seniority, location, skip list) filters every new job; the best 20 per user per run are scored by Claude with reasons and concerns.
 - **Schedule it**: the GitHub Actions workflow above does this. Alternatively run `supabase/scheduler.sql` in the Supabase SQL editor with your app URL and `CRON_SECRET` filled in. It uses pg_cron + pg_net to call the route every 15 minutes.
 - **Run it by hand**: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/discover`
