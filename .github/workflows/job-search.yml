@@ -8,11 +8,16 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "search (default), seed-boards (find Israeli company career boards) or embed (back-fill RAG embeddings)"
+        description: "search (default), seed-boards (find Israeli company career boards), embed (back-fill RAG embeddings) or ingest-alerts (jobs from alert emails)"
         default: search
+      emails:
+        description: "For ingest-alerts: the job-alert emails as JSON (sent by the n8n workflow)"
+        required: false
+        default: ""
 
 concurrency:
-  group: job-search
+  # Alert-email runs get a group of their own each, so a queued search run can't replace (and drop) them.
+  group: ${{ inputs.task == 'ingest-alerts' && format('ingest-alerts-{0}', github.run_id) || 'job-search' }}
   cancel-in-progress: false
 
 jobs:
@@ -31,6 +36,7 @@ jobs:
       # script also downloads GPU files from Microsoft's servers, and a timeout there failed the whole run.
       # continue-on-error: if this install still fails, the job search runs without RAG (rules + Claude).
       - run: npm install --no-save @huggingface/transformers@4.3.2
+        if: inputs.task != 'ingest-alerts'
         continue-on-error: true
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -38,10 +44,12 @@ jobs:
         with:
           path: .hf-cache
           key: hf-multilingual-e5-small-q8
-      - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed') && inputs.task || 'cron' }}.ts
+      - run: npx tsx --conditions=react-server scripts/${{ (inputs.task == 'seed-boards' || inputs.task == 'embed' || inputs.task == 'ingest-alerts') && inputs.task || 'cron' }}.ts
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xluaeqfwojfymygwnwib.supabase.co
           HF_CACHE_DIR: .hf-cache
+          # Email text is passed only as an environment variable, never pasted into a shell command.
+          ALERT_EMAILS: ${{ inputs.emails }}
           APP_URL: https://jobpilot-eyal.netlify.app
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
