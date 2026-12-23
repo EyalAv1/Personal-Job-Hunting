@@ -2,11 +2,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBoard, parseBoardUrl, type Board } from "./sources/ats";
 import { adzunaSearch, jsearchSearch } from "./sources/search-apis";
-import { firecrawlCategorySearch, firecrawlJobSearch, hirebaseTitles } from "./sources/firecrawl";
+import { firecrawlCategorySearch, firecrawlJobSearch, firecrawlResumeSearch, hirebaseTitles } from "./sources/firecrawl";
+import { hackerNewsJobs } from "./sources/hackernews";
 import type { JobInput } from "./sources/types";
 import { PREFILTER_THRESHOLD, ruleScore, type MatchProfile } from "./matching";
 import { assessJobs, type CandidateProfile } from "./match-ai";
-import { FLOOR_SIM, RESCUE_SIM, embedNewJobs, jobSimilarities, semanticScore, syncResumeChunks } from "./rag";
+import { FLOOR_SIM, RESCUE_SIM, embedNewJobs, jobSimilarities, resumeChunks, semanticScore, syncResumeChunks } from "./rag";
 
 /** Minimum minutes between runs of each source, so paid/limited APIs stay inside their quotas. */
 const INTERVAL_MIN = {
@@ -16,6 +17,8 @@ const INTERVAL_MIN = {
   jsearch: Number(process.env.JSEARCH_INTERVAL_MIN ?? 1440),
   // Once a day: Firecrawl charges per job returned.
   firecrawl: Number(process.env.FIRECRAWL_INTERVAL_MIN ?? 1440),
+  // Once a day: the Hacker News "Who is hiring?" thread grows during its first days each month. Free.
+  hackernews: Number(process.env.HACKERNEWS_INTERVAL_MIN ?? 1440),
 };
 /** Jobs per Claude request, and max per user in one run; the rest wait for the next run. */
 const AI_BATCH = 20;
@@ -36,12 +39,12 @@ async function due(db: Admin, source: keyof typeof INTERVAL_MIN, now: Date) {
   return !data || now.getTime() - new Date(data.last_run_at).getTime() >= (INTERVAL_MIN[source] - 1) * 60_000;
 }
 
-async function markRun(db: Admin, source: string, now: Date, result: unknown) {
+export async function markRun(db: Admin, source: string, now: Date, result: unknown) {
   await db.from("fetch_runs").upsert({ source, last_run_at: now.toISOString(), last_result: result });
 }
 
 /** Upserts jobs; returns how many were new. */
-async function saveJobs(db: Admin, jobs: JobInput[], now: Date): Promise<number> {
+export async function saveJobs(db: Admin, jobs: JobInput[], now: Date): Promise<number> {
   if (jobs.length === 0) return 0;
   // De-duplicate within the batch (search APIs can repeat a job across queries).
   const unique = [...new Map(jobs.map((j) => [`${j.source}:${j.external_id}`, j])).values()];
@@ -113,7 +116,7 @@ async function addBoardsFromLinks(db: Admin, jobs: JobInput[]) {
   return add.length;
 }
 
-async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
+async function fetchSearchApis(db: Admin, profiles: UserProfile[], now: Date) {
   const titles = [...new Set(profiles.flatMap((p) => p.target_titles.map((t) => t.trim().toLowerCase())).filter(Boolean))];
   const result: Record<string, unknown> = {};
 
@@ -150,23 +153,44 @@ async function fetchSearchApis(db: Admin, profiles: MatchProfile[], now: Date) {
     result.jsearch = r;
   }
   if (process.env.FIRECRAWL_API_KEY && (await due(db, "firecrawl", now))) {
-    // One query per target title, in the country of the user's locations (Israel unless set otherwise).
+    // Country of the user's locations (Israel unless set otherwise).
     const country = process.env.FIRECRAWL_COUNTRY?.trim() || "Israel";
     const jobs: JobInput[] = [];
     const errors: string[] = [];
-    for (const t of titles) {
+    let queries = 0;
+    // Main search: the jobs closest to each user's resume by meaning (about 125 credits a day each).
+    for (const p of profiles) {
+      if (!p.resume_parsed) continue;
+      queries++;
+      const text = resumeChunks(p).map((c) => c.content).join("\n\n");
+      try { jobs.push(...(await firecrawlResumeSearch(text, country, p.seniority ?? null))); } catch (e) { errors.push(String(e)); }
+    }
+    // Optional, off by default to stay inside the Hobby plan: one search per target title (2 credits a job)...
+    if (process.env.FIRECRAWL_TITLE_SEARCH === "1") for (const t of titles) {
+      queries++;
       try { jobs.push(...(await firecrawlJobSearch(t, country))); } catch (e) { errors.push(String(e)); }
     }
-    // Plus one broad search per seniority: every new posting in the category at that level, whatever its title.
+    // ...and one broad search per seniority: every new posting in the category at that level, whatever its title.
     const levels = [...new Set(profiles.map((p) => p.seniority ?? null))];
-    const max = Number(process.env.FIRECRAWL_CATEGORY_MAX ?? 100);
+    const max = Number(process.env.FIRECRAWL_CATEGORY_MAX ?? 0);
     if (max > 0) for (const level of levels) {
+      queries++;
       try { jobs.push(...(await firecrawlCategorySearch(country, level, max))); } catch (e) { errors.push(String(e)); }
     }
-    const queries = titles.length + (max > 0 ? levels.length : 0);
     const r = { queries, found: jobs.length, created: await saveJobs(db, jobs, now), newBoards: await addBoardsFromLinks(db, jobs), errors };
     if (errors.length < queries) await markRun(db, "firecrawl", now, r);
     result.firecrawl = r;
+  }
+
+  if (process.env.HACKERNEWS_DISABLED !== "1" && (await due(db, "hackernews", now))) {
+    try {
+      const jobs = await hackerNewsJobs();
+      const r = { found: jobs.length, created: await saveJobs(db, jobs, now) };
+      await markRun(db, "hackernews", now, r);
+      result.hackernews = r;
+    } catch (e) {
+      result.hackernews = { error: e instanceof Error ? e.message : String(e) };
+    }
   }
   return result;
 }
