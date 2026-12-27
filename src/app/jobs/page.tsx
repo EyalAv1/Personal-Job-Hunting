@@ -67,7 +67,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   if (tab === "ready") query = query.not("prepared_at", "is", null);
   const [{ data }, { count: boardCount }, { count: hidden }, { count: nearMiss }] = await Promise.all([
     query,
-    supabase.from("company_boards").select("id", { count: "exact", head: true }),
+    supabase.from("company_boards").select("id", { count: "exact", head: true }).eq("enabled", true),
     tab === "new" && !showAll
       ? supabase.from("job_matches").select("job_id", { count: "exact", head: true }).eq("status", "new").lt("score", profile.min_match_score)
       : Promise.resolve({ count: 0 }),

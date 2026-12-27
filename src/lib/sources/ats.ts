@@ -88,7 +88,8 @@ async function lever(b: Board): Promise<JobInput[]> {
         company: b.company_name,
         title: p.text,
         location: p.categories?.location ?? null,
-        remote: p.workplaceType ? p.workplaceType !== "on-site" && p.workplaceType !== "onsite" : null,
+        // "hybrid" still needs you near the office, so it is not remote.
+        remote: p.workplaceType && p.workplaceType !== "unspecified" ? p.workplaceType === "remote" : null,
         employment_type: p.categories?.commitment ?? null,
         url: p.hostedUrl,
         apply_url: p.applyUrl ?? p.hostedUrl,
@@ -134,7 +135,7 @@ async function ashby(b: Board): Promise<JobInput[]> {
         company: b.company_name,
         title: j.title,
         location: j.location ?? null,
-        remote: j.workplaceType ? j.workplaceType !== "OnSite" : (j.isRemote ?? null),
+        remote: j.workplaceType ? j.workplaceType === "Remote" : (j.isRemote ?? null),
         employment_type: j.employmentType ?? null,
         url: j.jobUrl,
         apply_url: j.applyUrl ?? j.jobUrl,
@@ -284,7 +285,8 @@ async function comeet(b: Board): Promise<JobInput[]> {
         company: p.company_name || b.company_name,
         title: p.name,
         location: [l.city || l.name, countryName(l.country)].filter(Boolean).join(", ") || null,
-        remote: l.is_remote ?? (p.workplace_type ? p.workplace_type === "Remote" : null),
+        // Comeet sets is_remote for hybrid jobs too, so the workplace type decides when there is one.
+        remote: p.workplace_type ? p.workplace_type === "Remote" : (l.is_remote ?? null),
         employment_type: p.employment_type ?? null,
         url,
         apply_url: url,
