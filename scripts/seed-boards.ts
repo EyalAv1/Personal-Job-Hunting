@@ -6,10 +6,10 @@
  */
 import { createAdminClient } from "../src/lib/supabase/admin";
 import { fetchBoard, type Provider } from "../src/lib/sources/ats";
+import { inIsrael } from "../src/lib/matching";
 import { ISRAELI_COMPANIES } from "./israeli-companies";
 
 const PROVIDERS: Provider[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
-export const ISRAEL = /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokneam|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|\bIL\b/i;
 
 function slugs(name: string, extra: string[] = []) {
   const base = name.toLowerCase().replace(/[^a-z0-9 ]/g, "");
@@ -31,7 +31,7 @@ async function main() {
           if (have.has(`${provider}:${slug.toLowerCase()}`)) return;
           try {
             const jobs = await fetchBoard({ provider, slug, company_name: c.name });
-            const israel = jobs.filter((j) => ISRAEL.test(j.location ?? "")).length;
+            const israel = jobs.filter((j) => inIsrael(j.location)).length;
             if (israel > 0) {
               found.push({ provider, slug, company_name: c.name, jobs: jobs.length, israel });
               return;

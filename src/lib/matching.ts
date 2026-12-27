@@ -4,6 +4,9 @@
  */
 import { dict, fmt, isLocale } from "./i18n";
 
+/** Rule score a job needs before it is worth asking Claude about it. */
+export const PREFILTER_THRESHOLD = 35;
+
 export type MatchProfile = {
   id: string;
   target_titles: string[];
@@ -83,11 +86,32 @@ const PROFILE_LEVEL: Record<string, number> = { intern: 0, junior: 1, mid: 2, se
 
 /** City names for countries, so a job in "Herzliya" counts for a user who wrote "Israel". */
 const COUNTRY_PLACES: Record<string, RegExp> = {
-  israel: /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokneam|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|center district|central district|ישראל|תל אביב|הרצליה|חיפה|ירושלים|פתח תקווה|רעננה|נתניה|רחובות|כפר סבא|חולון/i,
+  // No bare "IL": in job locations it is usually Illinois.
+  israel: /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokne'?am|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|kiryat|ashdod|ashkelon|center district|central district|ישראל|תל[- ]אביב|הרצליה|חיפה|ירושלים|פתח[- ]תקווה|רעננה|נתניה|רחובות|כפר[- ]סבא|חולון/i,
 };
+/** Whether a location (a job's or a user's) is in Israel. */
+export const inIsrael = (location: string | null) => COUNTRY_PLACES.israel.test(location ?? "");
 const inCountry = (country: string, loc: string) => COUNTRY_PLACES[country]?.test(loc) ?? false;
 
-export type RuleResult = { score: number; reasons: string[]; concerns: string[]; excluded: boolean };
+/**
+ * Whether a job is on-site or hybrid outside Israel while the user searches in Israel. Such jobs never turned
+ * into a strong match, so they aren't sent to Claude, even for a user who is willing to relocate: to search
+ * abroad, a user adds that place to their locations. Users with no location in Israel are not affected.
+ */
+function abroadOnSite(p: MatchProfile, job: MatchJob, localJob: boolean) {
+  const loc = job.location?.trim();
+  if (!loc || localJob || job.remote === true || /remote|anywhere|worldwide/i.test(loc)) return false;
+  return p.locations.some(inIsrael) && !inIsrael(loc);
+}
+
+export type RuleResult = {
+  score: number;
+  reasons: string[];
+  concerns: string[];
+  excluded: boolean;
+  /** On-site or hybrid outside the country the user searches in: keep it out of Claude's scoring. */
+  abroad: boolean;
+};
 
 export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   const reasons: string[] = [];
@@ -96,7 +120,7 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
   const m = dict(isLocale(p.language) ? p.language : "en").match;
 
   if (p.excluded_companies.some((c) => norm(c) && company.includes(norm(c)))) {
-    return { score: 0, reasons, concerns: [m.skipList], excluded: true };
+    return { score: 0, reasons, concerns: [m.skipList], excluded: true, abroad: false };
   }
 
   const title = titleSimilarity(job.title, p.target_titles);
@@ -142,8 +166,9 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
     (job.remote === true && wantsRemote) ||
     p.willing_to_relocate;
   // A job where the user wants to work matters a lot, so it reaches Claude even with a looser title.
+  const abroad = abroadOnSite(p, job, localJob);
   if (localJob) score += 15;
-  else if (locationOk) score += 5;
+  else if (locationOk && !abroad) score += 5;
   else if (loc) {
     score -= 15;
     concerns.push(fmt(m.location, { location: job.location ?? "" }));
@@ -155,8 +180,8 @@ export function ruleScore(p: MatchProfile, job: MatchJob): RuleResult {
     reasons.push(m.dream);
   }
 
-  return { score: Math.max(0, Math.min(100, Math.round(score))), reasons, concerns, excluded: false };
-}
+  // Without Claude's check, a good title alone must not show a job abroad as a match.
+  if (abroad) score = Math.min(score, PREFILTER_THRESHOLD - 1);
 
-/** Rule score a job needs before it is worth asking Claude about it. */
-export const PREFILTER_THRESHOLD = 35;
+  return { score: Math.max(0, Math.min(100, Math.round(score))), reasons, concerns, excluded: false, abroad };
+}
