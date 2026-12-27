@@ -87,11 +87,14 @@ const PROFILE_LEVEL: Record<string, number> = { intern: 0, junior: 1, mid: 2, se
 /** City names for countries, so a job in "Herzliya" counts for a user who wrote "Israel". */
 const COUNTRY_PLACES: Record<string, RegExp> = {
   // No bare "IL": in job locations it is usually Illinois.
-  israel: /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokne'?am|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|kiryat|ashdod|ashkelon|center district|central district|ישראל|תל[- ]אביב|הרצליה|חיפה|ירושלים|פתח[- ]תקווה|רעננה|נתניה|רחובות|כפר[- ]סבא|חולון/i,
+  israel: /israel|tel[- ]?aviv|herzliy?a|haifa|jerusalem|petah|petach|ramat[- ]gan|ra'?anana|netanya|rehovot|hod hasharon|kfar[- ]saba|be'?er[- ]?sheva|yokne'?am|caesarea|or yehuda|rosh ha'?ayin|airport city|bnei brak|holon|modi'?in|givatayim|kiryat|ashdod|ashkelon|rishon le|ness? ziona|\blod\b|yavne|yehud|ramat hasharon|bat[- ]yam|be'?er ya'?akov|beit shemesh|beit she'?an|karmiel|afula|nazareth|tiberias|kinneret|migdal ha'?emek|rosh pin|tirat (ha)?carmel|eilat|\btlv\b|^il office|center district|central district|ישראל|תל[- ]אביב|הרצליה|חיפה|ירושלים|פתח[- ]תקווה|רעננה|נתניה|רחובות|כפר[- ]סבא|חולון|ראשון לציון|באר[- ]שבע|רמת[- ]גן|הוד השרון|ראש העין/i,
 };
 /** Whether a location (a job's or a user's) is in Israel. */
 export const inIsrael = (location: string | null) => COUNTRY_PLACES.israel.test(location ?? "");
 const inCountry = (country: string, loc: string) => COUNTRY_PLACES[country]?.test(loc) ?? false;
+
+/** Locations that don't rule Israel out. */
+const VAGUE_PLACE = /remote|anywhere|worldwide|global|\bemea\b|middle east|^(hybrid|on-?site)$/i;
 
 /**
  * Whether a job is on-site or hybrid outside Israel while the user searches in Israel. Such jobs never turned
@@ -100,7 +103,7 @@ const inCountry = (country: string, loc: string) => COUNTRY_PLACES[country]?.tes
  */
 function abroadOnSite(p: MatchProfile, job: MatchJob, localJob: boolean) {
   const loc = job.location?.trim();
-  if (!loc || localJob || job.remote === true || /remote|anywhere|worldwide/i.test(loc)) return false;
+  if (!loc || localJob || job.remote === true || VAGUE_PLACE.test(loc)) return false;
   return p.locations.some(inIsrael) && !inIsrael(loc);
 }
 
