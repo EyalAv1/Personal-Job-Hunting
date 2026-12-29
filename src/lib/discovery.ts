@@ -51,13 +51,20 @@ export async function saveJobs(db: Admin, jobs: JobInput[], now: Date): Promise<
   let created = 0;
   for (let i = 0; i < unique.length; i += 200) {
     const chunk = unique.slice(i, i + 200);
-    const keys = chunk.map((j) => j.external_id);
-    const { data: existing } = await db
-      .from("jobs")
-      .select("source, external_id")
-      .in("external_id", keys);
-    const seen = new Set((existing ?? []).map((e) => `${e.source}:${e.external_id}`));
-    created += chunk.filter((j) => !seen.has(`${j.source}:${j.external_id}`)).length;
+    // Count the jobs already saved, per source, without downloading them (a HEAD request returns no rows),
+    // so the many board jobs seen again every 15 minutes cost no data transfer.
+    const bySource = new Map<string, string[]>();
+    for (const j of chunk) bySource.set(j.source, [...(bySource.get(j.source) ?? []), j.external_id]);
+    let existing = 0;
+    for (const [source, keys] of bySource) {
+      const { count } = await db
+        .from("jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("source", source)
+        .in("external_id", keys);
+      existing += count ?? 0;
+    }
+    created += Math.max(0, chunk.length - existing);
     const { error } = await db
       .from("jobs")
       .upsert(chunk.map((j) => ({ ...j, last_seen_at: now.toISOString() })), { onConflict: "source,external_id" });
@@ -217,38 +224,54 @@ async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data
 
 type UserProfile = MatchProfile & CandidateProfile & { updated_at: string };
 
+/** Columns the matcher needs for a job it will score. */
+const JOB_COLUMNS = "id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency";
+/** Job ids per request when downloading full jobs (keeps the request URL short). */
+const JOB_FETCH_CHUNK = 100;
+
 /**
  * Scores recent jobs that a user hasn't been matched against yet, and scores again any
  * untouched ("new") match scored before the user last changed their resume or preferences.
  */
 async function matchUser(db: Admin, profile: UserProfile, since: string, now: Date, useRag: boolean) {
-  const jobs = await allRows<JobRow>((from, to) =>
+  // Only the ids first: downloading every recent job with its description on every run (about 18 MB,
+  // close to 100 times a day) used up the Supabase free plan's 5 GB monthly data transfer in Dec 2026.
+  const recent = await allRows<{ id: string }>((from, to) =>
     db
       .from("jobs")
-      .select("id, company, title, location, remote, employment_type, description, salary_min, salary_max, salary_currency")
+      .select("id")
       .gte("first_seen_at", since)
       .order("first_seen_at", { ascending: false })
       .order("id")
       .range(from, to),
   );
-  if (!jobs.length) return { evaluated: 0, ai: 0 };
+  if (!recent.length) return { evaluated: 0, ai: 0 };
 
-  const done = await allRows<{ job_id: string; status: string; scored_at: string | null }>((from, to) =>
+  // Matches that need no new score: acted on, or scored since the user last changed their profile.
+  // Filtered in the database, so only their ids come back.
+  const profileChanged = new Date(Math.max(new Date(profile.updated_at).getTime(), SCORING_CHANGED_AT)).toISOString();
+  const done = await allRows<{ job_id: string }>((from, to) =>
     db
       .from("job_matches")
-      .select("job_id, status, scored_at")
+      .select("job_id")
       .eq("user_id", profile.id)
       .gte("created_at", since)
+      // The timestamp is quoted because PostgREST filter values may not contain bare dots or colons.
+      .or(`status.neq.new,scored_at.gte."${profileChanged}"`)
       .order("job_id")
       .range(from, to),
   );
-  const profileChanged = Math.max(new Date(profile.updated_at).getTime(), SCORING_CHANGED_AT);
-  const doneIds = new Set(
-    done
-      .filter((d) => d.status !== "new" || (d.scored_at ? new Date(d.scored_at).getTime() : 0) >= profileChanged)
-      .map((d) => d.job_id),
-  );
-  const fresh = jobs.filter((j) => !doneIds.has(j.id));
+  const doneIds = new Set(done.map((d) => d.job_id));
+
+  // Then the full rows, descriptions included, only for the jobs this run will score.
+  const freshIds = recent.map((r) => r.id).filter((id) => !doneIds.has(id));
+  const fresh: JobRow[] = [];
+  for (let i = 0; i < freshIds.length; i += JOB_FETCH_CHUNK) {
+    const { data, error } = await db.from("jobs").select(JOB_COLUMNS).in("id", freshIds.slice(i, i + JOB_FETCH_CHUNK));
+    if (error) throw new Error(`reading jobs to score: ${error.message}`);
+    fresh.push(...((data ?? []) as JobRow[]));
+  }
+  if (!fresh.length) return { evaluated: 0, ai: 0 };
 
   // RAG: how close each job is to the resume by meaning. Empty when embeddings aren't available,
   // and then matching works on the rule score alone, as before.
@@ -297,7 +320,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
   }));
 
   let ai = 0;
-  const salary = (j: (typeof jobs)[number]) =>
+  const salary = (j: JobRow) =>
     j.salary_min || j.salary_max ? `${j.salary_min ?? "?"}-${j.salary_max ?? "?"} ${j.salary_currency ?? ""}`.trim() : null;
   const batches: (typeof candidates)[] = [];
   for (let i = 0; i < candidates.length; i += AI_BATCH) batches.push(candidates.slice(i, i + AI_BATCH));
@@ -333,7 +356,10 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
 
 /** One scheduled run: fetch from every source that is due, then match new jobs to every user. */
 export async function runDiscovery(db: Admin, now = new Date()) {
-  const { data: profiles } = await db.from("profiles").select(PROFILE_COLUMNS).not("onboarded_at", "is", null);
+  const { data: profiles, error: profilesError } = await db.from("profiles").select(PROFILE_COLUMNS).not("onboarded_at", "is", null);
+  // Fail the run when the database refuses (for example a 402 when a plan limit is passed), so the
+  // GitHub Actions run shows as failed instead of reporting success with nothing done.
+  if (profilesError) throw new Error(`reading profiles: ${profilesError.message}`);
   const users = (profiles ?? []) as UserProfile[];
 
   const result: Record<string, unknown> = { at: now.toISOString(), users: users.length };
