@@ -269,6 +269,7 @@ async function matchUser(db: Admin, profile: UserProfile, since: string, now: Da
     // when the meaning is far off and the word match is only borderline.
     const toClaude =
       !rule.excluded &&
+      !rule.abroad &&
       (sim === undefined
         ? rule.score >= PREFILTER_THRESHOLD
         : (rule.score >= PREFILTER_THRESHOLD && (sim >= FLOOR_SIM || rule.score >= 60)) ||

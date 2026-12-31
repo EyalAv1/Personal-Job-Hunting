@@ -63,7 +63,7 @@ export async function dismissJob(jobId: string) {
   revalidatePath("/jobs");
 }
 
-/** Adds a company's careers board (Greenhouse, Lever or Ashby) to the shared watch list. */
+/** Adds a company's careers board (any provider parseBoardUrl knows) to the shared watch list. */
 export async function watchCompany(_: WatchState, formData: FormData): Promise<WatchState> {
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
