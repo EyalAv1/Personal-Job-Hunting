@@ -58,6 +58,8 @@ export function jobText(j: { title: string; company: string; location: string | 
 
 /** Embeds recently found jobs that don't have an embedding yet. */
 export async function embedNewJobs(db: SupabaseClient, since: string) {
+  // Load the model before downloading job texts, so a run where it can't load transfers nothing.
+  await loadExtractor();
   const { data, error } = await db
     .from("jobs")
     .select("id, title, company, location, description")
